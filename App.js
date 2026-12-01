@@ -11510,6 +11510,7 @@ function CricketAddaMain() {
       else if (d.extraType === 'noBall') sym = `Nb+${Math.max(0, (d.addedRuns || 1) - 1)}`;
       else if (d.extraType === 'bye') sym = `${d.addedRuns}B`;
       else if (d.extraType === 'legBye') sym = `${d.addedRuns}LB`;
+      else if (d.extraType === 'penalty') sym = d.ballSymbol || `${d.addedRuns || 5}Pen`;
       else sym = String(d.runsOffBat !== undefined ? d.runsOffBat : (d.addedRuns || 0));
 
       prevOverBalls.unshift(sym);
@@ -12304,6 +12305,9 @@ function CricketAddaMain() {
     dismissedPlayer = null,
     wicketFielder = null,
     overthrowRuns = 0,
+    penaltyDeliveryType = null,
+    penaltyCompletedRuns = 0,
+    extraPenalty = 0,
   }) => {
     const shotArea = shotSector ? (typeof shotSector === 'string' ? shotSector : (shotSector.name || shotSector.title || shotSector.label || shotSector.id || '')) : '';
     const ot = Number(overthrowRuns) || 0;
@@ -12373,6 +12377,20 @@ function CricketAddaMain() {
       return shotArea ? `${runs} bye${runs > 1 ? 's' : ''}, beats keeper to ${shotArea}` : `${runs} bye${runs > 1 ? 's' : ''}, beats the keeper`;
     }
     if (extraType === 'penalty') {
+      const penAmt = Number(extraPenalty) || 5;
+      const compAmt = Number(penaltyCompletedRuns) || Math.max(0, (Number(totalRuns ?? runs) || 0) - penAmt);
+      if (penaltyDeliveryType === 'wide') {
+        return `PENALTY (+${penAmt}) + ${Math.max(1, compAmt)} wide run${Math.max(1, compAmt) === 1 ? '' : 's'}`;
+      }
+      if (penaltyDeliveryType === 'bye' && compAmt > 0) {
+        return `PENALTY (+${penAmt}) + ${compAmt} bye${compAmt === 1 ? '' : 's'}`;
+      }
+      if (penaltyDeliveryType === 'legBye' && compAmt > 0) {
+        return `PENALTY (+${penAmt}) + ${compAmt} leg bye${compAmt === 1 ? '' : 's'}`;
+      }
+      if (penaltyDeliveryType === 'bat' && compAmt > 0) {
+        return `PENALTY (+${penAmt}) + ${compAmt} run${compAmt === 1 ? '' : 's'} off bat`;
+      }
       return `PENALTY, +${runs} penalty runs awarded`;
     }
 
@@ -12413,16 +12431,24 @@ function CricketAddaMain() {
     dismissedPlayerName = null,
     wicketFielderName = null,
     overthrowRuns = 0,
-    overRuns = null
+    overRuns = null,
+    isLegalOverride = null,
+    penaltyDeliveryType = null,
+    penaltyCompletedRuns = 0,
+    ballSymbolOverride = null
   ) => {
-    const isLegal = extraType !== 'wide' && extraType !== 'noBall';
+    const isLegal = isLegalOverride !== null
+      ? Boolean(isLegalOverride)
+      : (extraType !== 'wide' && extraType !== 'noBall' && extraType !== 'penalty');
     const effectiveBalls = currentBalls + (isLegal ? 1 : 0);
-    const completedOversBeforeBall = Math.floor((effectiveBalls - 1) / 6);
-    const ballInThisOver = ((effectiveBalls - 1) % 6) + 1;
+    const completedOversBeforeBall = effectiveBalls > 0 ? Math.floor((effectiveBalls - 1) / 6) : 0;
+    const ballInThisOver = effectiveBalls > 0 ? (((effectiveBalls - 1) % 6) + 1) : 1;
     const ovStr = effectiveBalls > 0 ? `${completedOversBeforeBall}.${ballInThisOver}` : '0.1';
     const shotAreaName = shotSector ? (typeof shotSector === 'string' ? shotSector : (shotSector.name || shotSector.title || shotSector.label || shotSector.id || '')) : null;
     const otRuns = Number(overthrowRuns) || 0;
-    const totalDeliveryRuns = (runs || 0) + otRuns;
+    const totalDeliveryRuns = extraType === 'penalty'
+      ? ((Number(runs) || 5) + (penaltyDeliveryType === 'wide' ? 1 : 0) + (Number(penaltyCompletedRuns) || 0))
+      : ((runs || 0) + otRuns);
 
     let badge = '0';
     let badgeType = 'dot';
@@ -12446,7 +12472,7 @@ function CricketAddaMain() {
       badge = `${runs} Lb`;
       badgeType = 'legBye';
     } else if (extraType === 'penalty') {
-      badge = `${runs} Pen`;
+      badge = ballSymbolOverride || `${totalDeliveryRuns || 5}Pen`;
       badgeType = 'penalty';
     } else if (runs === 6) {
       badge = '6';
@@ -12472,6 +12498,9 @@ function CricketAddaMain() {
       dismissedPlayer: dismissedPlayerName,
       wicketFielder: wicketFielderName,
       overthrowRuns: otRuns,
+      penaltyDeliveryType,
+      penaltyCompletedRuns,
+      extraPenalty: extraType === 'penalty' ? (Number(extraPenalty) || Number(runs) || 5) : extraPenalty,
     });
 
     const newBallEntry = {
@@ -12480,8 +12509,9 @@ function CricketAddaMain() {
       overStr: ovStr,
       bowler: currentBowler,
       batter: currentStriker,
-      ballSymbol: badge,
+      ballSymbol: ballSymbolOverride || badge,
       badgeType,
+      extraType: extraType || 'none',
       runs: totalDeliveryRuns,
       shotArea: shotAreaName,
       text,
@@ -12489,7 +12519,7 @@ function CricketAddaMain() {
     };
 
     if (isOverEnd) {
-      const overNum = Math.floor((currentBalls + 1) / 6);
+      const overNum = Math.floor(effectiveBalls / 6);
       const runsText = typeof overRuns === 'number'
         ? ` (${overRuns} ${overRuns === 1 ? 'run' : 'runs'})`
         : '';
@@ -12659,33 +12689,33 @@ function CricketAddaMain() {
         batterRunsAdded = 0;
       } else if (pDelType === 'bye') {
         addedRuns = completedRuns + penaltyRuns;
-        isLegalDelivery = true; // Legal delivery
+        isLegalDelivery = isLegalDeliveryParam !== null ? Boolean(isLegalDeliveryParam) : true;
         ballSymbol = completedRuns > 0 ? `${completedRuns}B+${penaltyRuns}Pen` : `${penaltyRuns}Pen`;
         bowlerRunsConceded = 0; // Bowler concedes 0 on byes and penalty
-        batterBallsAdded = 1; // Legal delivery faced
-        batterDotsAdded = 1; // 0 runs off bat = dot for batter
+        batterBallsAdded = isLegalDelivery ? 1 : 0;
+        batterDotsAdded = isLegalDelivery ? 1 : 0;
         batterRunsAdded = 0;
       } else if (pDelType === 'legBye') {
         addedRuns = completedRuns + penaltyRuns;
-        isLegalDelivery = true; // Legal delivery
+        isLegalDelivery = isLegalDeliveryParam !== null ? Boolean(isLegalDeliveryParam) : true;
         ballSymbol = completedRuns > 0 ? `${completedRuns}Lb+${penaltyRuns}Pen` : `${penaltyRuns}Pen`;
         bowlerRunsConceded = 0; // Bowler concedes 0 on leg byes and penalty
-        batterBallsAdded = 1; // Legal delivery faced
-        batterDotsAdded = 1; // 0 runs off bat = dot for batter
+        batterBallsAdded = isLegalDelivery ? 1 : 0;
+        batterDotsAdded = isLegalDelivery ? 1 : 0;
         batterRunsAdded = 0;
       } else if (pDelType === 'bat') {
         addedRuns = completedRuns + penaltyRuns;
-        isLegalDelivery = true; // Legal delivery
+        isLegalDelivery = isLegalDeliveryParam !== null ? Boolean(isLegalDeliveryParam) : true;
         ballSymbol = completedRuns > 0 ? `${completedRuns}+${penaltyRuns}Pen` : `${penaltyRuns}Pen`;
         bowlerRunsConceded = completedRuns; // Bowler concedes runs off bat
-        batterBallsAdded = 1;
+        batterBallsAdded = isLegalDelivery ? 1 : 0;
         batterRunsAdded = completedRuns;
         if (completedRuns === 1) batterSinglesAdded = 1;
         else if (completedRuns === 2) batterDoublesAdded = 1;
         else if (completedRuns === 3) batterTriplesAdded = 1;
         else if (completedRuns === 4) batterFoursAdded = 1;
         else if (completedRuns === 6) batterSixesAdded = 1;
-        else if (completedRuns === 0) batterDotsAdded = 1;
+        else if (completedRuns === 0 && isLegalDelivery) batterDotsAdded = 1;
       } else {
         // Direct penalty
         addedRuns = penaltyRuns;
@@ -12971,7 +13001,9 @@ function CricketAddaMain() {
         const d = nextHistory[i];
         thisOverRuns += Number(d.runs ?? d.addedRuns ?? 0);
         const extra = d.extraType;
-        const isL = d.isLegalDelivery !== false && extra !== 'wide' && extra !== 'noBall' && extra !== 'penalty';
+        const pDelT = d.penaltyDeliveryType || d.penaltyRunType || 'none';
+        const isPW = extra === 'penalty' && pDelT === 'wide';
+        const isL = d.isLegalDelivery !== false && extra !== 'wide' && extra !== 'noBall' && !isPW && (extra !== 'penalty' || d.isLegalDelivery === true);
         if (isL) {
           legalCount++;
           if (legalCount === 6) break;
@@ -12995,7 +13027,11 @@ function CricketAddaMain() {
       dismissedNameVal,
       finalFielderVal,
       otRuns,
-      isOverEnd ? thisOverRuns : null
+      isOverEnd ? thisOverRuns : null,
+      isLegalDelivery,
+      penaltyDeliveryTypeParam || 'none',
+      Number(runsOffBatParam) || 0,
+      ballSymbol
     );
     const updatedCommentaryList = [...newCommEntries, ...liveCommentaryList];
     setLiveCommentaryList(updatedCommentaryList);
@@ -13242,6 +13278,12 @@ function CricketAddaMain() {
         runsOffBat: batterRunsAdded,
         extraType: extraType || 'none',
         extraPenalty: extraPenalty || (extraType === 'wide' || extraType === 'noBall' ? 1 : (extraType === 'penalty' ? runs : 0)),
+        penaltyDeliveryType: (extraType === 'penalty') ? (penaltyDeliveryTypeParam || 'none') : null,
+        penaltyRunType: (extraType === 'penalty') ? (penaltyDeliveryTypeParam || 'none') : null,
+        penaltyCompletedRuns: (extraType === 'penalty') ? (Number(runsOffBatParam) || 0) : 0,
+        wideRuns: (extraType === 'penalty' && penaltyDeliveryTypeParam === 'wide') ? (1 + (Number(runsOffBatParam) || 0)) : 0,
+        byeRuns: (extraType === 'penalty' && penaltyDeliveryTypeParam === 'bye') ? (Number(runsOffBatParam) || 0) : 0,
+        legByeRuns: (extraType === 'penalty' && penaltyDeliveryTypeParam === 'legBye') ? (Number(runsOffBatParam) || 0) : 0,
         awardTeam: awardTeamParam || 'batting',
         penaltyReason: dismissalDescParam || null,
         nbRunType: (extraType === 'noBall' || extraType === 'nb' || extraType === 'no_ball') ? (nbRunType || 'bat') : null,
@@ -15535,7 +15577,9 @@ function CricketAddaMain() {
     // Reconcile missing final ball if Innings 1 is completed (e.g. 5.0 overs) but 1 delivery was unsynced
     const inn1LegalCount = inn1Deliveries.filter(d => {
       const extra = d.extraType;
-      return d.isLegalDelivery !== false && extra !== 'wide' && extra !== 'noBall' && extra !== 'penalty';
+      const pDelType = d.penaltyDeliveryType || d.penaltyRunType || 'none';
+      const isPenaltyWide = extra === 'penalty' && pDelType === 'wide';
+      return d.isLegalDelivery !== false && extra !== 'wide' && extra !== 'noBall' && !isPenaltyWide && (extra !== 'penalty' || d.isLegalDelivery === true);
     }).length;
 
     const expectedInn1Balls = (() => {
@@ -15578,7 +15622,9 @@ function CricketAddaMain() {
         const runs = Number(d.runs ?? d.addedRuns ?? 0);
         const isWkt = Boolean(d.isWicket || d.isWkt || d.wicket);
         const extra = d.extraType;
-        const isLegal = d.isLegalDelivery !== false && extra !== 'wide' && extra !== 'noBall' && extra !== 'penalty';
+        const pDelType = d.penaltyDeliveryType || d.penaltyRunType || 'none';
+        const isPenaltyWide = extra === 'penalty' && pDelType === 'wide';
+        const isLegal = d.isLegalDelivery !== false && extra !== 'wide' && extra !== 'noBall' && !isPenaltyWide && (extra !== 'penalty' || d.isLegalDelivery === true);
 
         runningRuns += runs;
         currentOverRuns += runs;
@@ -15593,36 +15639,47 @@ function CricketAddaMain() {
           legalBallsCount++;
         }
 
+        const extraPen = Number(d.extraPenalty !== undefined ? d.extraPenalty : (extra === 'penalty' ? 5 : 1));
+        const compPenaltyRuns = d.penaltyCompletedRuns !== undefined
+          ? Number(d.penaltyCompletedRuns)
+          : (extra === 'penalty' ? Math.max(0, runs - extraPen) : 0);
+
         let badgeType = 'dot';
         let badge = '0';
         if (isWkt) {
           badgeType = 'wkt';
           badge = 'W';
+        } else if (extra === 'wide') {
+          badgeType = 'wide';
+          const extraWd = Math.max(0, runs - extraPen);
+          badge = extraWd > 0 ? `${runs}Wd` : 'Wd';
+        } else if (extra === 'noBall') {
+          badgeType = 'noBall';
+          const extraNb = Math.max(0, runs - extraPen);
+          badge = extraNb > 0 ? `Nb+${extraNb}` : 'Nb';
+        } else if (extra === 'penalty') {
+          badgeType = 'penalty';
+          badge = d.ballSymbol || `${runs || extraPen}Pen`;
+        } else if (extra === 'bye' || extra === 'legBye') {
+          badgeType = extra;
+          badge = `${runs}${extra === 'bye' ? 'B' : 'Lb'}`;
         } else if (runs >= 6) {
           badgeType = 'six';
           badge = '6';
         } else if (runs === 4) {
           badgeType = 'four';
           badge = '4';
-        } else if (extra === 'wide') {
-          badgeType = 'wide';
-          badge = runs > 0 ? `${runs + 1}Wd` : 'Wd';
-        } else if (extra === 'noBall') {
-          badgeType = 'noBall';
-          badge = runs > 0 ? `Nb+${runs}` : 'Nb';
-        } else if (extra === 'bye' || extra === 'legBye') {
-          badgeType = extra;
-          badge = `${runs} ${extra === 'bye' ? 'B' : 'Lb'}`;
-        } else if (extra === 'penalty') {
-          badgeType = 'penalty';
-          badge = `${runs || 5}Pen`;
         } else if (runs > 0) {
           badgeType = 'run';
           badge = String(runs);
         }
 
+        const textRunsArg = extra === 'wide'
+          ? Math.max(0, runs - extraPen)
+          : runs;
+
         const singleLineText = formatSingleLineCommentary({
-          runs,
+          runs: textRunsArg,
           totalRuns: runs,
           physicalRuns: d.runsOffBat !== undefined ? Number(d.runsOffBat) : Math.max(0, runs - Number(d.overthrowRuns || 0)),
           extraType: extra,
@@ -15634,6 +15691,9 @@ function CricketAddaMain() {
           dismissedPlayer: d.dismissedPlayerName || d.dismissedPlayer,
           wicketFielder: d.wicketFielderName || d.wicketFielder,
           overthrowRuns: d.overthrowRuns,
+          penaltyDeliveryType: pDelType,
+          penaltyCompletedRuns: compPenaltyRuns,
+          extraPenalty: extraPen,
         });
 
         list.push({
@@ -32927,23 +32987,25 @@ function CricketAddaMain() {
                   }
 
                   const isWkt = item.badgeType === 'wkt' || item.isWkt;
-                  const isFour = item.badgeType === 'four' || item.runs === 4;
-                  const isSix = item.badgeType === 'six' || item.runs === 6;
+                  const isExtra = item.badgeType === 'wide' || item.badgeType === 'noBall' || item.badgeType === 'bye' || item.badgeType === 'legBye' || item.badgeType === 'penalty' || Boolean(item.extraType && item.extraType !== 'none');
+                  const isFour = item.badgeType === 'four' || (!isExtra && item.runs === 4);
+                  const isSix = item.badgeType === 'six' || (!isExtra && item.runs === 6);
                   const isOverthrow = item.badgeType === 'overthrow';
                   const isPenalty = item.badgeType === 'penalty' || item.extraType === 'penalty';
-                  const isExtra = item.badgeType === 'wide' || item.badgeType === 'noBall' || Boolean(item.extraType);
                   const isDot = item.runs === 0 && !isWkt && !isExtra;
 
-                  const badgeBg = isWkt ? '#ef4444' : isSix ? '#581c87' : isFour ? '#00e676' : isOverthrow ? '#4c1d95' : isPenalty ? '#0284c7' : isExtra ? '#f59e0b' : isDot ? '#0f2238' : '#0284c7';
+                  const badgeBg = isWkt ? '#ef4444' : isPenalty ? '#0284c7' : isSix ? '#581c87' : isFour ? '#00e676' : isOverthrow ? '#4c1d95' : isExtra ? '#f59e0b' : isDot ? '#0f2238' : '#0284c7';
                   const badgeColor = isFour ? '#000000' : isDot ? '#94a3b8' : '#ffffff';
 
-                  let ballBadgeText = String(item.ballSymbol || item.runs || '0');
-                  if (isWkt) ballBadgeText = 'W';
-                  else if (item.extraType === 'wide') ballBadgeText = item.runs > 0 ? `${item.runs + 1}Wd` : 'Wd';
-                  else if (item.extraType === 'noBall') ballBadgeText = item.runs > 0 ? `Nb+${item.runs}` : 'Nb';
-                  else if (item.extraType === 'penalty') ballBadgeText = `${item.runs || 5}Pen`;
-                  else if (item.extraType === 'bye') ballBadgeText = `${item.runs}B`;
-                  else if (item.extraType === 'legBye') ballBadgeText = `${item.runs}Lb`;
+                  let ballBadgeText = item.ballSymbol ? String(item.ballSymbol) : String(item.runs || '0');
+                  if (!item.ballSymbol) {
+                    if (isWkt) ballBadgeText = 'W';
+                    else if (item.extraType === 'wide') ballBadgeText = (item.runs || 1) > 1 ? `${item.runs}Wd` : 'Wd';
+                    else if (item.extraType === 'noBall') ballBadgeText = (item.runs || 1) > 1 ? `Nb+${item.runs - 1}` : 'Nb';
+                    else if (item.extraType === 'penalty') ballBadgeText = `${item.runs || 5}Pen`;
+                    else if (item.extraType === 'bye') ballBadgeText = `${item.runs}B`;
+                    else if (item.extraType === 'legBye') ballBadgeText = `${item.runs}Lb`;
+                  }
 
                   const ballOvStr = item.overStr || item.overs || (item.over !== undefined && item.ball !== undefined ? `${item.over}.${item.ball}` : '');
 
