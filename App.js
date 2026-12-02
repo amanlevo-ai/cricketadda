@@ -11847,18 +11847,37 @@ function CricketAddaMain() {
     const finalMatches = userCompleted;
     return finalMatches.map(m => {
       if (!m) return null;
-      const tA = m.teamA || m.innings1?.team || 'Tigers XI';
-      const tB = m.teamB || m.innings2?.team || 'Warriors XI';
-      const innA = m.innings1?.team === tA ? m.innings1 : (m.innings2?.team === tA ? m.innings2 : m.innings1);
-      const innB = m.innings2?.team === tB ? m.innings2 : (m.innings1?.team === tB ? m.innings1 : m.innings2);
+      const resolvedPair = resolveMatchTeamNames(m, m.teamA || '', m.teamB || '');
+      const tA = !isGenericTeamName(m.teamA) ? m.teamA : resolvedPair.team1;
+      const tB = !isGenericTeamName(m.teamB) && m.teamB.toLowerCase().trim() !== tA.toLowerCase().trim()
+        ? m.teamB
+        : (resolvedPair.team2.toLowerCase().trim() !== tA.toLowerCase().trim() ? resolvedPair.team2 : resolvedPair.team1);
+      const innA = m.innings1?.team?.toLowerCase()?.trim() === tA.toLowerCase().trim()
+        ? m.innings1
+        : (m.innings2?.team?.toLowerCase()?.trim() === tA.toLowerCase().trim() ? m.innings2 : m.innings1);
+      const innB = m.innings2?.team?.toLowerCase()?.trim() === tB.toLowerCase().trim()
+        ? m.innings2
+        : (m.innings1?.team?.toLowerCase()?.trim() === tB.toLowerCase().trim() ? m.innings1 : m.innings2);
+      const logoA = resolveTeamLogo(
+        { name: tA, logo: innA?.logo || m.logoA, logoUri: innA?.logoUri || m.logoA },
+        allAvailableMatchTeams,
+        usersDb
+      );
+      const logoB = resolveTeamLogo(
+        { name: tB, logo: innB?.logo || m.logoB, logoUri: innB?.logoUri || m.logoB },
+        allAvailableMatchTeams,
+        usersDb
+      );
       return {
         id: m.id,
         teamA: tA,
         flagA: m.flagA || innA?.flag || '🦁',
+        logoA,
         scoreANum: `${innA?.runs ?? 0}/${innA?.wickets ?? 0}`,
         scoreAOvers: `${innA?.overs ?? '20.0'} Ov`,
         teamB: tB,
         flagB: m.flagB || innB?.flag || '⚔️',
+        logoB,
         scoreBNum: `${innB?.runs ?? 0}/${innB?.wickets ?? 0}`,
         scoreBOvers: `${innB?.overs ?? '20.0'} Ov`,
         result: m.userResult || (m.winner ? (m.winner === tA ? 'Won' : 'Lost') : 'Won'),
@@ -11866,7 +11885,7 @@ function CricketAddaMain() {
         format: m.format || m.matchType || 'T20',
       };
     }).filter(Boolean);
-  }, [matchesDb]);
+  }, [matchesDb, allAvailableMatchTeams, usersDb]);
 
   const [showAllRecentModal, setShowAllRecentModal] = useState(false);
   const [allRecentSearchQuery, setAllRecentSearchQuery] = useState('');
@@ -15994,8 +16013,17 @@ function CricketAddaMain() {
       : selectedObj.title;
 
     const firstInnRuns = firstInningsSummary ? firstInningsSummary.runs : (currentMatchData?.innings1?.runs || 184);
-    const inn1Team = currentMatchData?.innings1?.team || 'Team 1';
-    const inn2Team = currentMatchData?.innings2?.team || 'Team 2';
+    const cancelPair = resolveMatchTeamNames(
+      {
+        ...currentMatchData,
+        title: currentMatchData?.title || match?.title,
+        firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
+      },
+      currentMatchData?.innings1?.team || '',
+      currentMatchData?.innings2?.team || battingTeamName || ''
+    );
+    const inn1Team = cancelPair.team1;
+    const inn2Team = cancelPair.team2;
 
     const dls = calculateDLS(
       firstInnRuns,
@@ -23770,8 +23798,8 @@ function CricketAddaMain() {
               indicatorStyle="white"
             >
               {displayRecentMatches.map((rm, idx) => {
-                const logoA = getDashTeamLogo(rm.teamA);
-                const logoB = getDashTeamLogo(rm.teamB);
+                const logoA = rm.logoA ? { uri: rm.logoA } : getDashTeamLogo(rm.teamA);
+                const logoB = rm.logoB ? { uri: rm.logoB } : getDashTeamLogo(rm.teamB);
                 const isWon = rm.result === 'Won';
 
                 return (
@@ -23784,7 +23812,7 @@ function CricketAddaMain() {
                     {/* Left: Team 1 Emblem + Full Name (wraps if needed) */}
                     <View style={styles.dashRecentTeamBox}>
                       {logoA ? (
-                        <Image source={logoA} style={styles.dashRecentLogo} resizeMode="contain" />
+                        <Image source={logoA} style={[styles.dashRecentLogo, rm.logoA && { borderRadius: 6 }]} resizeMode={rm.logoA ? 'cover' : 'contain'} />
                       ) : (
                         <Text style={{ fontSize: 18 }}>{rm.flagA || '🐯'}</Text>
                       )}
@@ -23820,7 +23848,7 @@ function CricketAddaMain() {
                     <View style={styles.dashRecentTeamBoxRight}>
                       <Text style={styles.dashRecentTeamNameRight}>{rm.teamB}</Text>
                       {logoB ? (
-                        <Image source={logoB} style={styles.dashRecentLogo} resizeMode="contain" />
+                        <Image source={logoB} style={[styles.dashRecentLogo, rm.logoB && { borderRadius: 6 }]} resizeMode={rm.logoB ? 'cover' : 'contain'} />
                       ) : (
                         <Text style={{ fontSize: 18 }}>{rm.flagB || '⚔️'}</Text>
                       )}
@@ -25287,8 +25315,8 @@ function CricketAddaMain() {
           {/* SPECTATOR PREVIEW MODE BANNER (When scorer tests app as a viewer) */}
           {viewerSimulated && (
             <View style={{
-              backgroundColor: '#0c4a6e',
-              borderColor: '#38bdf8',
+              backgroundColor: '#071526',
+              borderColor: '#0284c7',
               borderWidth: 1.5,
               borderRadius: 10,
               paddingVertical: 7,
@@ -25327,10 +25355,10 @@ function CricketAddaMain() {
 
           {isFirstInningsFinished ? (
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
-            /* ========================================================================= */
-            /* 1ST INNINGS COMPLETED SCREEN (COMPACT & BALANCED TYPOGRAPHY)              */
-            /* ========================================================================= */
-            <View style={{
+              {/* ========================================================================= */}
+              {/* 1ST INNINGS COMPLETED SCREEN (COMPACT & BALANCED TYPOGRAPHY)              */}
+              {/* ========================================================================= */}
+              <View style={{
               backgroundColor: '#090d16',
               borderColor: '#10b981',
               borderWidth: 1.5,
@@ -25528,121 +25556,170 @@ function CricketAddaMain() {
                 </TouchableOpacity>
               </View>
             </View>
+            </ScrollView>
           ) : isSecondInningsFinished ? (
-            /* ========================================================================= */
-            /* MATCH COMPLETED SCREEN                                                    */
-            /* ========================================================================= */
-            <View style={{
-              backgroundColor: '#0c4a6e',
-              borderColor: '#38bdf8',
-              borderWidth: 2,
-              borderRadius: 16,
-              padding: 18,
-              marginVertical: 4,
-              shadowColor: '#38bdf8',
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.35,
-              shadowRadius: 10,
-              elevation: 6,
-            }}>
-              <View style={{ alignItems: 'center', marginBottom: 12 }}>
-                <Text style={{ fontSize: 36, marginBottom: 4 }}>🏆</Text>
-                <View style={{ backgroundColor: '#0284c7', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 20, marginBottom: 8 }}>
-                  <Text style={{ color: '#ffffff', fontSize: 12.5, fontWeight: '900', letterSpacing: 0.5 }}>
-                    MATCH FINISHED
-                  </Text>
-                </View>
-                <Text style={{ color: '#ffffff', fontSize: 22, fontWeight: '900', textAlign: 'center', marginVertical: 4 }}>
-                  {matchResultText || 'Match Completed!'}
-                </Text>
-              </View>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+            {(() => {
+              const inlineNames = resolveMatchTeamNames(
+                {
+                  ...currentMatchData,
+                  title: currentMatchData?.title || match?.title,
+                  teamA: !isGenericTeamName(currentMatchData?.teamA) ? currentMatchData.teamA : match?.teamA,
+                  teamB: !isGenericTeamName(currentMatchData?.teamB) ? currentMatchData.teamB : match?.teamB,
+                  firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
+                },
+                inn1ScorecardData?.team || '',
+                inn2ScorecardData?.team || battingTeamName || ''
+              );
+              const iTeam1 = inlineNames.team1;
+              const iTeam2 = inlineNames.team2;
+              const iFlag1 = currentMatchData.innings1?.flag || firstInningsSummary?.flag || currentMatchData.flagA || '🦁';
+              const iFlag2 = currentMatchData.innings2?.flag || currentMatchData.flagB || '⚔️';
+              const iLogo1 = inn1ScorecardData?.logoUri || inn1ScorecardData?.logo || resolveTeamLogo({ name: iTeam1 }, allAvailableMatchTeams, usersDb) || currentMatchData.innings1?.logoUri || currentMatchData.logoA;
+              const iLogo2 = inn2ScorecardData?.logoUri || inn2ScorecardData?.logo || resolveTeamLogo({ name: iTeam2 }, allAvailableMatchTeams, usersDb) || currentMatchData.innings2?.logoUri || currentMatchData.logoB;
+              const iShort1 = getTeamShortName(iTeam1, iFlag1);
+              const iShort2 = getTeamShortName(iTeam2, iFlag2);
+              const iDisplayResult = formatMatchResultWithTeams(matchResultText || currentMatchData?.result || 'Match Completed!', iTeam1, iTeam2);
 
-              <View style={{ backgroundColor: '#082f49', borderRadius: 10, padding: 14, borderWidth: 1, borderColor: '#0369a1', marginVertical: 10 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-                  <Text style={{ color: '#bae6fd', fontSize: 13.5, fontWeight: 'bold' }}>
-                    1st Innings ({firstInningsSummary?.team || 'Team 1'}):
-                  </Text>
-                  <Text style={{ color: '#ffffff', fontSize: 13.5, fontWeight: '900' }}>
-                    {firstInningsSummary ? `${firstInningsSummary.runs}/${firstInningsSummary.wickets} (${firstInningsSummary.overs} ov)` : ''}
-                  </Text>
-                </View>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4, borderTopWidth: 1, borderTopColor: '#0369a1' }}>
-                  <Text style={{ color: '#bae6fd', fontSize: 13.5, fontWeight: 'bold' }}>
-                    2nd Innings ({battingTeamName}):
-                  </Text>
-                  <Text style={{ color: '#ffffff', fontSize: 13.5, fontWeight: '900' }}>
-                    {liveRuns}/{liveWickets} ({oversStr} ov)
-                  </Text>
-                </View>
-              </View>
-
-              <View style={{ gap: 8, marginTop: 8 }}>
-                <TouchableOpacity
-                  style={{
-                    backgroundColor: '#38bdf8',
-                    paddingVertical: 14,
-                    borderRadius: 10,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                  onPress={() => openMatchScorecard(activeMatchId)}
-                >
-                  <Text style={{ color: '#082f49', fontSize: 14.5, fontWeight: '900' }}>
-                    📊 View Full Match Scorecard & Wagon Wheel →
-                  </Text>
-                </TouchableOpacity>
-
-                {isOfficialScorer && (
-                  <TouchableOpacity
-                    style={{
-                      backgroundColor: '#7f1d1d',
-                      borderColor: '#ef4444',
-                      borderWidth: 1.5,
-                      paddingVertical: 12,
-                      borderRadius: 10,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                    onPress={handleUndoLastBall}
-                  >
-                    <Text style={{ color: '#fca5a5', fontSize: 13.5, fontWeight: '900' }}>
-                      ↩️ Undo / Correct Final Delivery
+              return (
+                <View style={{
+                  backgroundColor: '#071526',
+                  borderColor: '#0284c7',
+                  borderWidth: 1.8,
+                  borderRadius: 16,
+                  padding: 18,
+                  marginVertical: 4,
+                  shadowColor: '#0284c7',
+                  shadowOffset: { width: 0, height: 4 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 10,
+                  elevation: 6,
+                }}>
+                  <View style={{ alignItems: 'center', marginBottom: 12 }}>
+                    <Text style={{ fontSize: 36, marginBottom: 4 }}>🏆</Text>
+                    <View style={{ backgroundColor: 'rgba(2, 132, 199, 0.25)', borderWidth: 1, borderColor: '#38bdf8', paddingHorizontal: 14, paddingVertical: 4.5, borderRadius: 20, marginBottom: 8 }}>
+                      <Text style={{ color: '#38bdf8', fontSize: 12, fontWeight: '900', letterSpacing: 0.7 }}>
+                        MATCH FINISHED
+                      </Text>
+                    </View>
+                    <Text style={{ color: '#ffffff', fontSize: 21, fontWeight: '900', textAlign: 'center', marginVertical: 4 }}>
+                      {iDisplayResult}
                     </Text>
-                  </TouchableOpacity>
-                )}
+                  </View>
 
-                <TouchableOpacity
-                  style={{
-                    backgroundColor: '#075985',
-                    borderWidth: 1,
-                    borderColor: '#0284c7',
-                    paddingVertical: 12,
-                    borderRadius: 10,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                  onPress={() => navigateTo('matches')}
-                >
-                  <Text style={{ color: '#bae6fd', fontSize: 13, fontWeight: 'bold' }}>
-                    🏠 Back to Match Center
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-              </ScrollView>
-            ) : !isOfficialScorer ? (
+                  <View style={{ backgroundColor: '#0a192f', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#1e3a5f', marginVertical: 10 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                        <TeamFlagBadge flag={iFlag1} logo={iLogo1} shortName={iShort1} fullName={iTeam1} isBatting={false} theme={currentTheme} size="sm" />
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: '#94a3b8', fontSize: 10, fontWeight: '700' }}>1st Innings</Text>
+                          <Text style={{ color: '#ffffff', fontSize: 13.5, fontWeight: '800' }} numberOfLines={1}>{iTeam1}</Text>
+                        </View>
+                      </View>
+                      <Text style={{ color: '#ffffff', fontSize: 13.5, fontWeight: '900' }}>
+                        {firstInningsSummary ? `${firstInningsSummary.runs}/${firstInningsSummary.wickets}` : `${inn1ScorecardData?.runs ?? 0}/${inn1ScorecardData?.wickets ?? 0}`}{' '}
+                        <Text style={{ color: '#94a3b8', fontSize: 11.5, fontWeight: '700' }}>
+                          ({firstInningsSummary ? firstInningsSummary.overs : (inn1ScorecardData?.overs || '0.0')} ov)
+                        </Text>
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 7, paddingBottom: 3, marginTop: 4, borderTopWidth: 1, borderTopColor: '#1e3a5f' }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                        <TeamFlagBadge flag={iFlag2} logo={iLogo2} shortName={iShort2} fullName={iTeam2} isBatting={true} theme={currentTheme} size="sm" />
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: '#38bdf8', fontSize: 10, fontWeight: '700' }}>2nd Innings</Text>
+                          <Text style={{ color: '#ffffff', fontSize: 13.5, fontWeight: '800' }} numberOfLines={1}>{iTeam2}</Text>
+                        </View>
+                      </View>
+                      <Text style={{ color: '#facc15', fontSize: 13.5, fontWeight: '900' }}>
+                        {liveRuns}/{liveWickets}{' '}
+                        <Text style={{ color: '#bae6fd', fontSize: 11.5, fontWeight: '700' }}>({oversStr} ov)</Text>
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={{ gap: 8, marginTop: 8 }}>
+                    <TouchableOpacity
+                      style={{
+                        backgroundColor: '#0284c7',
+                        borderWidth: 1,
+                        borderColor: '#38bdf8',
+                        paddingVertical: 14,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                      onPress={() => openMatchScorecard(activeMatchId)}
+                    >
+                      <Text style={{ color: '#ffffff', fontSize: 14.5, fontWeight: '900' }}>
+                        📊 View Full Match Scorecard & Wagon Wheel →
+                      </Text>
+                    </TouchableOpacity>
+
+                    {isOfficialScorer && (
+                      <TouchableOpacity
+                        style={{
+                          backgroundColor: 'rgba(127, 29, 29, 0.75)',
+                          borderColor: '#ef4444',
+                          borderWidth: 1.2,
+                          paddingVertical: 12,
+                          borderRadius: 10,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                        onPress={handleUndoLastBall}
+                      >
+                        <Text style={{ color: '#fca5a5', fontSize: 13.5, fontWeight: '900' }}>
+                          ↩️ Undo / Correct Final Delivery
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <TouchableOpacity
+                      style={{
+                        backgroundColor: '#0a192f',
+                        borderWidth: 1,
+                        borderColor: '#1e3a5f',
+                        paddingVertical: 12,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                      onPress={() => navigateTo('matches')}
+                    >
+                      <Text style={{ color: '#94a3b8', fontSize: 13, fontWeight: '800' }}>
+                        🏠 Back to Match Center
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              );
+            })()}
+            </ScrollView>
+          ) : !isOfficialScorer ? (
               /* ========================================================================= */
               /* SPECTATOR LIVE BROADCAST VIEWER (FIXED TOP, INTERNAL SCROLL ONLY)         */
               /* ========================================================================= */
               <View style={{ flex: 1 }}>
                 {/* 1. TWO TEAM CARDS SIDE-BY-SIDE */}
                 {(() => {
-                  const team1Name = currentMatchData.innings1?.team || currentMatchData.teamA || match?.teamA || 'Team 1';
-                  const team2Name = currentMatchData.innings2?.team || (currentMatchData.teamA === team1Name ? currentMatchData.teamB : currentMatchData.teamA) || match?.teamB || 'Team 2';
+                  const specPair = resolveMatchTeamNames(
+                    {
+                      ...currentMatchData,
+                      title: currentMatchData?.title || match?.title,
+                      teamA: !isGenericTeamName(currentMatchData?.teamA) ? currentMatchData.teamA : match?.teamA,
+                      teamB: !isGenericTeamName(currentMatchData?.teamB) ? currentMatchData.teamB : match?.teamB,
+                      firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
+                    },
+                    inn1ScorecardData?.team || '',
+                    inn2ScorecardData?.team || ''
+                  );
+                  const team1Name = specPair.team1;
+                  const team2Name = specPair.team2;
                   const team1Flag = currentMatchData.innings1?.flag || currentMatchData.flagA || match?.flagA || '🦁';
                   const team2Flag = currentMatchData.innings2?.flag || currentMatchData.flagB || match?.flagB || '⚔️';
-                  const team1Logo = (currentInnings === 1 ? battingTeamLogo : bowlingTeamLogo) || currentMatchData.innings1?.logoUri || currentMatchData.logoA;
-                  const team2Logo = (currentInnings === 2 ? battingTeamLogo : bowlingTeamLogo) || currentMatchData.innings2?.logoUri || currentMatchData.logoB;
+                  const team1Logo = inn1ScorecardData?.logoUri || inn1ScorecardData?.logo || (currentInnings === 1 ? battingTeamLogo : bowlingTeamLogo) || currentMatchData.innings1?.logoUri || currentMatchData.logoA;
+                  const team2Logo = inn2ScorecardData?.logoUri || inn2ScorecardData?.logo || (currentInnings === 2 ? battingTeamLogo : bowlingTeamLogo) || currentMatchData.innings2?.logoUri || currentMatchData.logoB;
                   const team1Short = getTeamShortName(team1Name, team1Flag);
                   const team2Short = getTeamShortName(team2Name, team2Flag);
 
@@ -27097,18 +27174,27 @@ function CricketAddaMain() {
             : (currentMatchData?.liveState?.scoringHistory || currentMatchData?.scoringHistory || []);
 
           // Derive canonical team names, flags & logos for Innings 1 and Innings 2
-          const team1Name = currentMatchData?.innings1?.team || currentMatchData?.teamA || currentMatchData?.team1Name || (currentInnings === 1 ? battingTeamName : bowlingTeamName);
-          const team2Name = firstInningsSummary?.oppTeam || currentMatchData?.teamB || currentMatchData?.team2Name || (currentInnings === 2 ? battingTeamName : bowlingTeamName);
+          const wwPair = resolveMatchTeamNames(
+            {
+              ...currentMatchData,
+              title: currentMatchData?.title || match?.title,
+              firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
+            },
+            currentInnings === 1 ? battingTeamName : bowlingTeamName,
+            currentInnings === 2 ? battingTeamName : bowlingTeamName
+          );
+          const team1Name = wwPair.team1;
+          const team2Name = wwPair.team2;
 
           const regTeam1 = (registeredTeams || []).find(t => t && t.name && t.name.toLowerCase().trim() === (team1Name || '').toLowerCase().trim());
           const regTeam2 = (registeredTeams || []).find(t => t && t.name && t.name.toLowerCase().trim() === (team2Name || '').toLowerCase().trim());
 
-          const team1RawLogo = regTeam1?.logo || regTeam1?.logoUri || currentMatchData?.innings1?.logoUri || currentMatchData?.innings1?.logo || currentMatchData?.logoA || currentMatchData?.team1Logo;
+          const team1RawLogo = resolveTeamLogo({ name: team1Name }, allAvailableMatchTeams, usersDb) || regTeam1?.logo || regTeam1?.logoUri || currentMatchData?.innings1?.logoUri || currentMatchData?.innings1?.logo || currentMatchData?.logoA || currentMatchData?.team1Logo;
           const team1LogoSource = team1RawLogo
             ? (typeof team1RawLogo === 'string' ? { uri: team1RawLogo } : team1RawLogo)
             : getDashTeamLogo(team1Name);
 
-          const team2RawLogo = regTeam2?.logo || regTeam2?.logoUri || firstInningsSummary?.oppLogo || currentMatchData?.innings2?.logoUri || currentMatchData?.innings2?.logo || currentMatchData?.logoB || currentMatchData?.team2Logo;
+          const team2RawLogo = resolveTeamLogo({ name: team2Name }, allAvailableMatchTeams, usersDb) || regTeam2?.logo || regTeam2?.logoUri || firstInningsSummary?.oppLogo || currentMatchData?.innings2?.logoUri || currentMatchData?.innings2?.logo || currentMatchData?.logoB || currentMatchData?.team2Logo;
           const team2LogoSource = team2RawLogo
             ? (typeof team2RawLogo === 'string' ? { uri: team2RawLogo } : team2RawLogo)
             : getDashTeamLogo(team2Name);
@@ -29871,7 +29957,7 @@ function CricketAddaMain() {
                             setCustomWicketFielder('');
                           }}
                         >
-                          <PlayerAvatar name={f} size={20} borderColor={isSel ? '#ef4444' : '#475569'} />
+                          <PlayerAvatar name={f} size={20} customUri={getPlayerAvatarUri(f)} borderColor={isSel ? '#ef4444' : '#475569'} />
                           <Text style={[styles.dropOptionChipText, isSel && { color: '#fca5a5', fontWeight: '900' }]}>{f}</Text>
                         </TouchableOpacity>
                       );
@@ -29925,7 +30011,7 @@ function CricketAddaMain() {
                         setCustomIncomingBatter('');
                       }}
                     >
-                      <PlayerAvatar name={b} size={20} borderColor={isSel ? '#10b981' : '#475569'} />
+                      <PlayerAvatar name={b} size={20} customUri={getPlayerAvatarUri(b)} borderColor={isSel ? '#10b981' : '#475569'} />
                       <Text style={[styles.dropOptionChipText, isSel && { color: '#a7f3d0', fontWeight: '900' }]}>{b}</Text>
                     </TouchableOpacity>
                   );
@@ -30012,7 +30098,7 @@ function CricketAddaMain() {
                   setCustomFielderInput('');
                 }}
               >
-                <PlayerAvatar name={activeOppWicketkeeper} size={34} borderColor="#c084fc" />
+                <PlayerAvatar name={activeOppWicketkeeper} size={34} customUri={getPlayerAvatarUri(activeOppWicketkeeper)} borderColor="#c084fc" />
                 <View style={{ flex: 1, marginLeft: 10 }}>
                   <Text style={styles.quickKeeperTitle}>🧤 DROPPED BY WICKETKEEPER</Text>
                   <Text style={styles.quickKeeperSub}>
@@ -30054,7 +30140,7 @@ function CricketAddaMain() {
                         }
                       }}
                     >
-                      <PlayerAvatar name={f} size={20} borderColor={isSel ? '#fbbf24' : isWk ? '#c084fc' : '#475569'} />
+                      <PlayerAvatar name={f} size={20} customUri={getPlayerAvatarUri(f)} borderColor={isSel ? '#fbbf24' : isWk ? '#c084fc' : '#475569'} />
                       <Text style={[
                         styles.dropOptionChipText,
                         isSel && styles.dropOptionChipTextActive,
@@ -32312,7 +32398,7 @@ function CricketAddaMain() {
                             setStartStriker(bName);
                           }}
                         >
-                          <PlayerAvatar name={bName} size={22} borderColor={isSel ? '#34d399' : roleInfo.color} />
+                          <PlayerAvatar name={bName} size={22} customUri={getPlayerAvatarUri(bName)} borderColor={isSel ? '#34d399' : roleInfo.color} />
                           <View style={{ flex: 1 }}>
                             <Text style={[{ fontSize: 11, fontWeight: '700', color: '#f8fafc' }, isSel && { color: '#a7f3d0', fontWeight: '900' }]} numberOfLines={1}>
                               {bName.replace(/\s*\([^)]*\)/g, '')}
@@ -32344,7 +32430,7 @@ function CricketAddaMain() {
                           key={`start_nonstriker_${idx}`}
                           style={[
                             styles.playerCardChip2Col,
-                            isSel && { borderColor: '#38bdf8', backgroundColor: '#0c4a6e', borderWidth: 1.5 },
+                            isSel && { borderColor: '#38bdf8', backgroundColor: 'rgba(2, 132, 199, 0.25)', borderWidth: 1.5 },
                             isOther && { opacity: 0.35 },
                           ]}
                           onPress={() => {
@@ -32354,7 +32440,7 @@ function CricketAddaMain() {
                             setStartNonStriker(bName);
                           }}
                         >
-                          <PlayerAvatar name={bName} size={22} borderColor={isSel ? '#38bdf8' : roleInfo.color} />
+                          <PlayerAvatar name={bName} size={22} customUri={getPlayerAvatarUri(bName)} borderColor={isSel ? '#38bdf8' : roleInfo.color} />
                           <View style={{ flex: 1 }}>
                             <Text style={[{ fontSize: 11, fontWeight: '700', color: '#f8fafc' }, isSel && { color: '#7dd3fc', fontWeight: '900' }]} numberOfLines={1}>
                               {bName.replace(/\s*\([^)]*\)/g, '')}
@@ -32389,7 +32475,7 @@ function CricketAddaMain() {
                           ]}
                           onPress={() => setStartBowler(bName)}
                         >
-                          <PlayerAvatar name={bName} size={22} borderColor={isSel ? '#f59e0b' : roleInfo.color} />
+                          <PlayerAvatar name={bName} size={22} customUri={getPlayerAvatarUri(bName)} borderColor={isSel ? '#f59e0b' : roleInfo.color} />
                           <View style={{ flex: 1 }}>
                             <Text style={[{ fontSize: 11, fontWeight: '700', color: '#f8fafc' }, isSel && { color: '#fde68a', fontWeight: '900' }]} numberOfLines={1}>
                               {bName.replace(/\s*\([^)]*\)/g, '')}
@@ -32709,7 +32795,7 @@ function CricketAddaMain() {
                         activeOpacity={isDisabled ? 1 : 0.75}
                         style={[
                           styles.playerCardChip2Col,
-                          isSel && !isDisabled && { borderColor: '#38bdf8', backgroundColor: '#0c4a6e', borderWidth: 1.5 },
+                          isSel && !isDisabled && { borderColor: '#38bdf8', backgroundColor: 'rgba(2, 132, 199, 0.25)', borderWidth: 1.5 },
                           isLastOver && { opacity: 0.35, borderColor: '#ef4444', backgroundColor: 'rgba(239, 68, 68, 0.12)' },
                           isCurrentMidOver && { opacity: 0.35, borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.12)' },
                           isQuotaMaxed && { opacity: 0.35, borderColor: '#64748b', backgroundColor: 'rgba(51, 65, 85, 0.3)' },
@@ -32720,7 +32806,7 @@ function CricketAddaMain() {
                           setCustomNextBowler('');
                         }}
                       >
-                        <PlayerAvatar name={b} size={22} borderColor={isSel && !isDisabled ? '#38bdf8' : isQuotaMaxed ? '#64748b' : isLastOver ? '#ef4444' : isCurrentMidOver ? '#f59e0b' : '#475569'} />
+                        <PlayerAvatar name={b} size={22} customUri={getPlayerAvatarUri(b)} borderColor={isSel && !isDisabled ? '#38bdf8' : isQuotaMaxed ? '#64748b' : isLastOver ? '#ef4444' : isCurrentMidOver ? '#f59e0b' : '#475569'} />
                         <View style={{ flex: 1 }}>
                           <Text style={[
                             { fontSize: 11, fontWeight: '700', color: '#f8fafc' },
@@ -32953,11 +33039,22 @@ function CricketAddaMain() {
                   </Text>
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginVertical: 4 }}>
-                  {getDashTeamLogo(firstInningsSummary ? firstInningsSummary.team : battingTeamName) ? (
-                    <Image source={getDashTeamLogo(firstInningsSummary ? firstInningsSummary.team : battingTeamName)} style={{ width: 26, height: 26 }} resizeMode="contain" />
-                  ) : (
-                    <Text style={{ fontSize: 20 }}>{firstInningsSummary ? firstInningsSummary.flag : battingTeamFlag}</Text>
-                  )}
+                  {(() => {
+                    const ibTeamName = firstInningsSummary ? firstInningsSummary.team : battingTeamName;
+                    const ibTeamFlag = firstInningsSummary ? firstInningsSummary.flag : battingTeamFlag;
+                    const ibTeamLogo = resolveTeamLogo({ name: ibTeamName }, allAvailableMatchTeams, usersDb) || (currentInnings === 1 ? battingTeamLogo : inn1ScorecardData?.logoUri);
+                    return (
+                      <TeamFlagBadge
+                        flag={ibTeamFlag}
+                        logo={ibTeamLogo}
+                        shortName={getTeamShortName(ibTeamName, ibTeamFlag)}
+                        fullName={ibTeamName}
+                        isBatting={true}
+                        theme={currentTheme}
+                        size="sm"
+                      />
+                    );
+                  })()}
                   <Text style={{ color: '#ffffff', fontSize: 20, fontWeight: '900', textAlign: 'center' }}>
                     {firstInningsSummary ? firstInningsSummary.team : battingTeamName}
                   </Text>
@@ -34411,14 +34508,23 @@ function CricketAddaMain() {
 
               {/* DLS METHOD EVALUATION & PAR SCORE CARD */}
               {(() => {
+                const dlsNames = resolveMatchTeamNames(
+                  {
+                    ...currentMatchData,
+                    title: currentMatchData?.title || match?.title,
+                    firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
+                  },
+                  currentMatchData?.innings1?.team || '',
+                  currentMatchData?.innings2?.team || battingTeamName || ''
+                );
                 const dlsInfo = calculateDLS(
                   firstInningsSummary ? firstInningsSummary.runs : (currentMatchData?.innings1?.runs || 184),
                   maxOvers,
                   liveRuns,
                   liveWickets,
                   liveBalls,
-                  currentMatchData?.innings1?.team || 'Team 1',
-                  currentMatchData?.innings2?.team || 'Team 2',
+                  dlsNames.team1,
+                  dlsNames.team2,
                   currentInnings
                 );
 
@@ -34578,14 +34684,23 @@ function CricketAddaMain() {
                 </TouchableOpacity>
 
                 {(() => {
+                  const dlsBtnNames = resolveMatchTeamNames(
+                    {
+                      ...currentMatchData,
+                      title: currentMatchData?.title || match?.title,
+                      firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
+                    },
+                    currentMatchData?.innings1?.team || '',
+                    currentMatchData?.innings2?.team || battingTeamName || ''
+                  );
                   const dlsInfo = calculateDLS(
                     firstInningsSummary ? firstInningsSummary.runs : (currentMatchData?.innings1?.runs || 184),
                     maxOvers,
                     liveRuns,
                     liveWickets,
                     liveBalls,
-                    currentMatchData?.innings1?.team || 'Team 1',
-                    currentMatchData?.innings2?.team || 'Team 2',
+                    dlsBtnNames.team1,
+                    dlsBtnNames.team2,
                     currentInnings
                   );
                   const isDlsActive = dlsInfo.isApplicable && applyDLSIfEligible;
@@ -35121,8 +35236,8 @@ function CricketAddaMain() {
               </View>
             ) : (
               filteredAllRecentMatches.map((rm, idx) => {
-                const logoA = getDashTeamLogo(rm.teamA);
-                const logoB = getDashTeamLogo(rm.teamB);
+                const logoA = rm.logoA ? { uri: rm.logoA } : getDashTeamLogo(rm.teamA);
+                const logoB = rm.logoB ? { uri: rm.logoB } : getDashTeamLogo(rm.teamB);
                 const isWon = rm.result === 'Won';
 
                 return (
@@ -35138,7 +35253,7 @@ function CricketAddaMain() {
                     {/* Left: Team 1 */}
                     <View style={styles.dashRecentTeamBox}>
                       {logoA ? (
-                        <Image source={logoA} style={styles.dashRecentLogo} resizeMode="contain" />
+                        <Image source={logoA} style={[styles.dashRecentLogo, rm.logoA && { borderRadius: 6 }]} resizeMode={rm.logoA ? 'cover' : 'contain'} />
                       ) : (
                         <Text style={{ fontSize: 18 }}>{rm.flagA || '🐯'}</Text>
                       )}
@@ -35169,7 +35284,7 @@ function CricketAddaMain() {
                     <View style={styles.dashRecentTeamBoxRight}>
                       <Text style={styles.dashRecentTeamNameRight}>{rm.teamB}</Text>
                       {logoB ? (
-                        <Image source={logoB} style={styles.dashRecentLogo} resizeMode="contain" />
+                        <Image source={logoB} style={[styles.dashRecentLogo, rm.logoB && { borderRadius: 6 }]} resizeMode={rm.logoB ? 'cover' : 'contain'} />
                       ) : (
                         <Text style={{ fontSize: 18 }}>{rm.flagB || '⚔️'}</Text>
                       )}
@@ -38361,7 +38476,7 @@ function CricketAddaMain() {
                 theme={currentTheme}
                 size="sm"
               />
-              <PlayerAvatar name={celebrationData.player} size={24} borderColor={celebrationData.glowColor} />
+              <PlayerAvatar name={celebrationData.player} size={24} customUri={getPlayerAvatarUri(celebrationData.player)} borderColor={celebrationData.glowColor} />
               <Text style={styles.cleanPlayerTagText}>
                 <Text style={{ fontWeight: '900', color: '#ffffff' }}>{celebrationData.teamName || battingTeamName}</Text> • {celebrationData.type === 'no_ball' || celebrationData.type === 'noBall' || celebrationData.type === 'nb' || celebrationData.type === 'NB'
                   ? `Free Hit for ${celebrationData.player}`
@@ -38647,7 +38762,7 @@ function CricketAddaMain() {
                         }}
                       >
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                          <PlayerAvatar name={p.name} size={28} />
+                          <PlayerAvatar name={p.name} size={28} customUri={p.avatarUri || p.photoUrl || getPlayerAvatarUri(p.name)} />
                           <View style={{ flex: 1 }}>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                               <Text style={{ color: currentTheme.isLight ? '#0f172a' : '#ffffff', fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
