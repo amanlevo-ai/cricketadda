@@ -11143,6 +11143,14 @@ function CricketAddaMain() {
     liveWickets >= maxWicketsForSquad
   );
   const isCurrentInningsOver = isFirstInningsFinished || isSecondInningsFinished;
+  const isMatchOfficiallyEnded = Boolean(
+    isMatchCompleted(currentMatchData) ||
+    currentMatchData?.isLocked ||
+    currentMatchData?.isFinalized ||
+    isMatchCompleted(match) ||
+    match?.isLocked ||
+    match?.isFinalized
+  );
 
   // All Playing XI players of the opposition fielding/bowling team eligible to bowl (strictly dynamic per currentInnings)
   const activeOppBowlers = (() => {
@@ -12896,7 +12904,11 @@ function CricketAddaMain() {
     dropCatchMeta = null
   ) => {
     try {
-      // 0. Check if current innings or match is already completed
+      // 0. Check if current innings or match is already completed / permanently locked
+    if (isMatchOfficiallyEnded) {
+      showAppToast('Match is officially ended & locked. No changes allowed 🔒', '🔒', 'warning');
+      return;
+    }
     if (isFirstInningsFinished) {
       setInningsBreakModalVisible(true);
       return;
@@ -13388,10 +13400,11 @@ function CricketAddaMain() {
 
     const nextOvStr = derivedActive.oversStr;
 
-    // 7. Check if this ball COMPLETES the 1st Innings
+    // 7. Check if this ball COMPLETES the 1st Innings or 2nd Innings
     let isFirstInningsFinished = false;
     let inn1Summary = null;
     let effectiveCommList = [...newCommEntries, ...liveCommentaryList];
+    let computedEndResultText = '';
 
     if (currentInnings === 1) {
       if (nextBalls >= maxLegalBalls || nextWkts >= maxWicketsForSquad) {
@@ -13448,12 +13461,13 @@ function CricketAddaMain() {
       }
 
       if (matchEnded) {
+        computedEndResultText = resText;
         setMatchResultText(resText);
         const matchEndComm = {
           id: `comm_match_end_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
           isOverEnd: true,
           overNum: Math.floor(nextBalls / 6),
-          overSummary: `🏆 MATCH COMPLETED • ${resText} • ${battingTeamName}: ${nextRuns}/${nextWkts} (${nextOvStr} ov)`,
+          overSummary: `🏁 INNINGS COMPLETED • ${resText} • ${battingTeamName}: ${nextRuns}/${nextWkts} (${nextOvStr} ov)`,
         };
         effectiveCommList = [matchEndComm, ...effectiveCommList];
         setLiveCommentaryList(effectiveCommList);
@@ -13509,8 +13523,10 @@ function CricketAddaMain() {
           forceReset: false,
           isReset: false,
           forceResetAt: null,
-          status: isMatchEnded ? 'completed' : cur.status,
-          result: isMatchEnded ? matchResultText : cur.result,
+          status: cur.status === 'completed' ? 'completed' : (isMatchEnded ? 'live' : cur.status),
+          isPendingEndMatch: Boolean(isMatchEnded),
+          pendingResult: isMatchEnded ? computedEndResultText : (cur.pendingResult || ''),
+          result: isMatchEnded ? computedEndResultText : cur.result,
           liveRuns: nextRuns,
           liveWickets: nextWkts,
           liveBalls: nextBalls,
@@ -13664,7 +13680,8 @@ function CricketAddaMain() {
         liveBatters: updatedLiveBatters,
         liveBowlerStats: updatedLiveBowlers,
         liveThisOver: nextThisOver,
-        status: isMatchEnded ? 'completed' : isFirstInningsFinished ? 'innings_break' : 'live',
+        status: isFirstInningsFinished ? 'innings_break' : 'live',
+        isPendingEndMatch: Boolean(isMatchEnded),
         senderClientId: clientIdRef?.current || '',
         celebrationEvent: celebrationEvent || null,
         actionTime: nowMs,
@@ -13697,8 +13714,10 @@ function CricketAddaMain() {
       isReset: false,
       forceResetAt: null,
       isUndoAction: false,
-      status: isMatchEnded ? 'completed' : undefined,
-      result: isMatchEnded ? matchResultText : undefined,
+      status: isFirstInningsFinished ? 'innings_break' : undefined,
+      isPendingEndMatch: Boolean(isMatchEnded),
+      pendingResult: isMatchEnded ? computedEndResultText : undefined,
+      result: isMatchEnded ? computedEndResultText : undefined,
       liveRuns: nextRuns,
       liveWickets: nextWkts,
       liveBalls: nextBalls,
@@ -13727,8 +13746,9 @@ function CricketAddaMain() {
       },
       match: {
         ...match,
-        status: isMatchEnded ? 'completed' : match?.status,
-        result: isMatchEnded ? matchResultText : match?.result,
+        isPendingEndMatch: Boolean(isMatchEnded),
+        pendingResult: isMatchEnded ? computedEndResultText : match?.pendingResult,
+        result: isMatchEnded ? computedEndResultText : match?.result,
         currentStriker: nextStriker,
         currentNonStriker: nextNonStriker,
         currentBowler: (isOverEnd && !isFirstInningsFinished && !isMatchEnded) ? '' : bowler,
@@ -14800,9 +14820,188 @@ function CricketAddaMain() {
     showAppToast(`Squad (${(captainSquadList || []).length} players) updated and brand set to "${cleanName}"! 👑`, '👑', 'success');
   };
 
+  // Permanently finalize & lock match after both innings finish (disables all undo & edits)
+  const finalizeEndMatch = () => {
+    if (!isOfficialScorer) {
+      showAppToast('Only the Official Scorer can end the match 🔒', '🔒', 'warning');
+      return;
+    }
+    if (isMatchOfficiallyEnded) {
+      showAppToast('Match is already ended & locked 🔒', '🔒', 'info');
+      return;
+    }
+    if (!activeMatchId) return;
+
+    const endNames = resolveMatchTeamNames(
+      {
+        ...currentMatchData,
+        title: currentMatchData?.title || match?.title,
+        teamA: !isGenericTeamName(currentMatchData?.teamA) ? currentMatchData.teamA : match?.teamA,
+        teamB: !isGenericTeamName(currentMatchData?.teamB) ? currentMatchData.teamB : match?.teamB,
+        firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
+      },
+      inn1ScorecardData?.team || '',
+      inn2ScorecardData?.team || battingTeamName || ''
+    );
+    const eTeam1 = endNames.team1;
+    const eTeam2 = endNames.team2;
+
+    let rawResult = matchResultText || currentMatchData?.pendingResult || currentMatchData?.result || '';
+    if (!rawResult && currentInnings === 2) {
+      if (targetRuns > 0 && liveRuns >= targetRuns) {
+        const wktsRemaining = Math.max(0, maxWicketsForSquad - liveWickets);
+        rawResult = `🎉 ${eTeam2} won by ${wktsRemaining} wicket${wktsRemaining === 1 ? '' : 's'}!`;
+      } else if (targetRuns > 0 && liveRuns === targetRuns - 1) {
+        rawResult = '🤝 Match Tied!';
+      } else if (targetRuns > 0) {
+        const runsDefended = Math.max(0, targetRuns - 1 - liveRuns);
+        rawResult = `🏆 ${eTeam1} won by ${runsDefended} run${runsDefended === 1 ? '' : 's'}!`;
+      } else {
+        rawResult = 'Match Completed!';
+      }
+    }
+    const finalResultText = formatMatchResultWithTeams(rawResult || 'Match Completed!', eTeam1, eTeam2);
+    const finalizedAt = Date.now();
+    const finalizedBy = userProfile?.name || activeScorer?.name || 'Official Scorer';
+
+    localMatchVersionRef.current = (localMatchVersionRef.current || 0) + 1;
+    lastLocalActionTimeRef.current = finalizedAt;
+
+    setMatchResultText(finalResultText);
+
+    const endCommEntry = {
+      id: `comm_match_finalized_${finalizedAt}`,
+      isOverEnd: true,
+      overNum: Math.floor(liveBalls / 6),
+      overSummary: `🔒 MATCH ENDED & LOCKED • ${finalResultText} • Ended by ${finalizedBy}`,
+    };
+    const updatedCommList = [endCommEntry, ...liveCommentaryList];
+    setLiveCommentaryList(updatedCommList);
+
+    const lockedInn1 = {
+      ...(currentMatchData?.innings1 || {}),
+      team: eTeam1,
+      runs: inn1ScorecardData?.runs ?? firstInningsSummary?.runs ?? currentMatchData?.innings1?.runs ?? 0,
+      wickets: inn1ScorecardData?.wickets ?? firstInningsSummary?.wickets ?? currentMatchData?.innings1?.wickets ?? 0,
+      overs: inn1ScorecardData?.overs ?? firstInningsSummary?.overs ?? currentMatchData?.innings1?.overs ?? '0.0',
+      balls: inn1ScorecardData?.balls ?? currentMatchData?.innings1?.balls ?? 0,
+      batting: inn1ScorecardData?.batting || currentMatchData?.innings1?.batting || [],
+      bowling: inn1ScorecardData?.bowling || currentMatchData?.innings1?.bowling || [],
+      extras: inn1ScorecardData?.extras || currentMatchData?.innings1?.extras || '0 (b 0, lb 0, w 0, nb 0)',
+      fallOfWickets: inn1ScorecardData?.fow || currentMatchData?.innings1?.fallOfWickets || [],
+    };
+    const lockedInn2 = {
+      ...(currentMatchData?.innings2 || {}),
+      team: eTeam2,
+      runs: liveRuns,
+      wickets: liveWickets,
+      overs: oversStr,
+      balls: liveBalls,
+      batting: inn2ScorecardData?.batting || Object.values(liveBatters || {}),
+      bowling: inn2ScorecardData?.bowling || Object.values(liveBowlerStats || {}),
+      extras: inn2ScorecardData?.extras || currentMatchData?.innings2?.extras || '0 (b 0, lb 0, w 0, nb 0)',
+      fallOfWickets: inn2ScorecardData?.fow || currentMatchData?.innings2?.fallOfWickets || [],
+    };
+
+    const updatedMatchObj = {
+      ...(matchesDb[activeMatchId] || currentMatchData || match || {}),
+      status: 'completed',
+      isLocked: true,
+      isFinalized: true,
+      isPendingEndMatch: false,
+      pendingResult: '',
+      finalizedAt,
+      finalizedBy,
+      result: finalResultText,
+      liveRuns,
+      liveWickets,
+      liveBalls,
+      liveOvers: oversStr,
+      firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary || null,
+      innings1: lockedInn1,
+      innings2: lockedInn2,
+      lastActionTimestamp: finalizedAt,
+      matchVersion: localMatchVersionRef.current,
+      lastUpdatedAt: finalizedAt,
+    };
+
+    setMatch(prev => ({
+      ...prev,
+      status: 'completed',
+      isLocked: true,
+      isFinalized: true,
+      isPendingEndMatch: false,
+      result: finalResultText,
+      finalizedAt,
+      finalizedBy,
+    }));
+
+    setMatchesDb(prev => {
+      const nextDb = { ...prev, [activeMatchId]: updatedMatchObj };
+      AsyncStorage.setItem(STORAGE_KEYS.MATCHES_DB, JSON.stringify(nextDb)).catch(() => {});
+      return nextDb;
+    });
+
+    setActiveScoringSessionMatchId(prev => (prev === activeMatchId ? null : prev));
+
+    broadcastMatchState({
+      status: 'completed',
+      isLocked: true,
+      isFinalized: true,
+      isPendingEndMatch: false,
+      pendingResult: '',
+      finalizedAt,
+      finalizedBy,
+      result: finalResultText,
+      liveRuns,
+      liveWickets,
+      liveBalls,
+      liveOvers: oversStr,
+      innings1: lockedInn1,
+      innings2: lockedInn2,
+      liveCommentaryList: updatedCommList,
+      match: updatedMatchObj,
+    });
+
+    if (isFirebaseConfigured()) {
+      syncMatchToFirebaseDirect(activeMatchId, updatedMatchObj).catch(() => {});
+    }
+
+    setUndoConfirmModalVisible(false);
+    setUndoPendingAction(null);
+    setDropCatchModalVisible(false);
+    setDlsModalVisible(false);
+    setCancelMatchModalVisible(false);
+    showAppToast('🏁 Match Ended & Locked! No further changes allowed 🔒', '🔒', 'success');
+  };
+
+  const handleEndMatchFinalConfirm = () => {
+    if (!isOfficialScorer) {
+      showAppToast('Only the Official Scorer can end the match 🔒', '🔒', 'warning');
+      return;
+    }
+    if (isMatchOfficiallyEnded) {
+      showAppToast('Match is already ended & locked 🔒', '🔒', 'info');
+      return;
+    }
+    Alert.alert(
+      '🏁 End Match Permanently?',
+      'Once you end this match, final scores and MVP awards will be locked.\n\nNo player or scorer will be able to undo deliveries or make any changes afterwards.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'End Match', style: 'destructive', onPress: finalizeEndMatch },
+      ]
+    );
+  };
+
   const handleUndoLastBall = () => {
     if (!isOfficialScorer) {
       showAppToast('You are in read-only Spectator Mode', '', 'warning');
+      return;
+    }
+
+    if (isMatchOfficiallyEnded) {
+      showAppToast('Match has ended & is permanently locked. Undo is disabled 🔒', '🔒', 'warning');
       return;
     }
 
@@ -14859,6 +15058,11 @@ function CricketAddaMain() {
     try {
       setUndoConfirmModalVisible(false);
       dismissCelebration();
+      if (isMatchOfficiallyEnded) {
+        setUndoPendingAction(null);
+        showAppToast('Match has ended & is permanently locked. Undo is disabled 🔒', '🔒', 'warning');
+        return;
+      }
       const lastAction = actionOverride || undoPendingAction;
       setUndoPendingAction(null);
 
@@ -14965,6 +15169,8 @@ function CricketAddaMain() {
         innings: currentInnings,
       };
 
+      setMatchResultText('');
+
       // Update persistent matches database with rolled-back state
       setMatchesDb(prev => {
         const cur = prev[activeMatchId] || {};
@@ -14975,6 +15181,8 @@ function CricketAddaMain() {
           isReset: false,
           forceResetAt: null,
           status: 'live',
+          isPendingEndMatch: false,
+          pendingResult: '',
           result: '',
           liveRuns: derivedActive.runs,
           liveWickets: derivedActive.wickets,
@@ -15618,6 +15826,11 @@ function CricketAddaMain() {
 
   // Confirm Dropped Catch Event & Save into Database
   const confirmDropCatch = () => {
+    if (isMatchOfficiallyEnded) {
+      setDropCatchModalVisible(false);
+      showAppToast('Match is officially ended & locked. No changes allowed 🔒', '🔒', 'warning');
+      return;
+    }
     if (isFirstInningsFinished) {
       setDropCatchModalVisible(false);
       setInningsBreakModalVisible(true);
@@ -16109,6 +16322,11 @@ function CricketAddaMain() {
   };
 
   const handleConfirmCancelMatch = () => {
+    if (isMatchOfficiallyEnded) {
+      setCancelMatchModalVisible(false);
+      showAppToast('Match is already ended & locked. No changes allowed 🔒', '🔒', 'warning');
+      return;
+    }
     const selectedObj = CANCEL_MATCH_REASONS.find(r => r.id === selectedCancelReasonId) || CANCEL_MATCH_REASONS[0];
     const baseReason = selectedCancelReasonId === 'custom_reason'
       ? (customCancelReasonText.trim() || 'Cancelled by Tournament Scorer')
@@ -16150,6 +16368,9 @@ function CricketAddaMain() {
     const updatedMatch = {
       ...cur,
       status: finalStatus,
+      isLocked: true,
+      isFinalized: true,
+      finalizedAt: Date.now(),
       result: finalResultText,
       cancelReason: baseReason,
       dlsApplied: willApplyDLS,
@@ -16195,6 +16416,9 @@ function CricketAddaMain() {
     setLiveCommentaryList(updatedCancelCommList);
     broadcastMatchState({
       status: finalStatus,
+      isLocked: true,
+      isFinalized: true,
+      finalizedAt: Date.now(),
       result: finalResultText,
       liveCommentaryList: updatedCancelCommList,
     });
@@ -25610,7 +25834,7 @@ function CricketAddaMain() {
               </View>
             </View>
             </ScrollView>
-          ) : isSecondInningsFinished ? (
+          ) : (isSecondInningsFinished || isMatchOfficiallyEnded) ? (
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
             {(() => {
               const inlineNames = resolveMatchTeamNames(
@@ -25632,12 +25856,24 @@ function CricketAddaMain() {
               const iLogo2 = inn2ScorecardData?.logoUri || inn2ScorecardData?.logo || resolveTeamLogo({ name: iTeam2 }, allAvailableMatchTeams, usersDb) || currentMatchData.innings2?.logoUri || currentMatchData.logoB;
               const iShort1 = getTeamShortName(iTeam1, iFlag1);
               const iShort2 = getTeamShortName(iTeam2, iFlag2);
-              const iDisplayResult = formatMatchResultWithTeams(matchResultText || currentMatchData?.result || 'Match Completed!', iTeam1, iTeam2);
+              let rawInlineResult = matchResultText || currentMatchData?.pendingResult || currentMatchData?.result || '';
+              if (!rawInlineResult && currentInnings === 2) {
+                if (targetRuns > 0 && liveRuns >= targetRuns) {
+                  const wktsRem = Math.max(0, maxWicketsForSquad - liveWickets);
+                  rawInlineResult = `🎉 ${iTeam2} won by ${wktsRem} wicket${wktsRem === 1 ? '' : 's'}!`;
+                } else if (targetRuns > 0 && liveRuns === targetRuns - 1) {
+                  rawInlineResult = '🤝 Match Tied!';
+                } else if (targetRuns > 0) {
+                  const runsDef = Math.max(0, targetRuns - 1 - liveRuns);
+                  rawInlineResult = `🏆 ${iTeam1} won by ${runsDef} run${runsDef === 1 ? '' : 's'}!`;
+                }
+              }
+              const iDisplayResult = formatMatchResultWithTeams(rawInlineResult || 'Match Completed!', iTeam1, iTeam2);
 
               return (
                 <View style={{
                   backgroundColor: '#071526',
-                  borderColor: '#0284c7',
+                  borderColor: isMatchOfficiallyEnded ? '#10b981' : '#0284c7',
                   borderWidth: 1.8,
                   borderRadius: 16,
                   padding: 18,
@@ -25650,9 +25886,17 @@ function CricketAddaMain() {
                 }}>
                   <View style={{ alignItems: 'center', marginBottom: 12 }}>
                     <Text style={{ fontSize: 36, marginBottom: 4 }}>🏆</Text>
-                    <View style={{ backgroundColor: 'rgba(2, 132, 199, 0.25)', borderWidth: 1, borderColor: '#38bdf8', paddingHorizontal: 14, paddingVertical: 4.5, borderRadius: 20, marginBottom: 8 }}>
-                      <Text style={{ color: '#38bdf8', fontSize: 12, fontWeight: '900', letterSpacing: 0.7 }}>
-                        MATCH FINISHED
+                    <View style={{
+                      backgroundColor: isMatchOfficiallyEnded ? 'rgba(16, 185, 129, 0.2)' : 'rgba(2, 132, 199, 0.25)',
+                      borderWidth: 1,
+                      borderColor: isMatchOfficiallyEnded ? '#34d399' : '#38bdf8',
+                      paddingHorizontal: 14,
+                      paddingVertical: 4.5,
+                      borderRadius: 20,
+                      marginBottom: 8,
+                    }}>
+                      <Text style={{ color: isMatchOfficiallyEnded ? '#34d399' : '#38bdf8', fontSize: 12, fontWeight: '900', letterSpacing: 0.7 }}>
+                        {isMatchOfficiallyEnded ? 'MATCH ENDED • LOCKED 🔒' : '2ND INNINGS FINISHED'}
                       </Text>
                     </View>
                     <Text style={{ color: '#ffffff', fontSize: 21, fontWeight: '900', textAlign: 'center', marginVertical: 4 }}>
@@ -25692,6 +25936,63 @@ function CricketAddaMain() {
                   </View>
 
                   <View style={{ gap: 8, marginTop: 8 }}>
+                    {isOfficialScorer && !isMatchOfficiallyEnded && (
+                      <>
+                        <TouchableOpacity
+                          style={{
+                            backgroundColor: '#10b981',
+                            borderWidth: 1.2,
+                            borderColor: '#34d399',
+                            paddingVertical: 14,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                          onPress={handleEndMatchFinalConfirm}
+                        >
+                          <Text style={{ color: '#022c22', fontSize: 15, fontWeight: '900' }}>
+                            🏁 End Match
+                          </Text>
+                          <Text style={{ color: '#064e3b', fontSize: 10.5, fontWeight: '700', marginTop: 2 }}>
+                            Finalize result & lock match (No Undo / No Changes after ending)
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={{
+                            backgroundColor: 'rgba(127, 29, 29, 0.75)',
+                            borderColor: '#ef4444',
+                            borderWidth: 1.2,
+                            paddingVertical: 12,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                          onPress={handleUndoLastBall}
+                        >
+                          <Text style={{ color: '#fca5a5', fontSize: 13.5, fontWeight: '900' }}>
+                            ↩️ Undo / Correct Final Delivery
+                          </Text>
+                        </TouchableOpacity>
+                      </>
+                    )}
+
+                    {isMatchOfficiallyEnded && (
+                      <View style={{
+                        backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                        borderColor: '#10b981',
+                        borderWidth: 1,
+                        paddingVertical: 10,
+                        paddingHorizontal: 12,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                      }}>
+                        <Text style={{ color: '#6ee7b7', fontSize: 12, fontWeight: '800', textAlign: 'center' }}>
+                          🔒 Match Ended & Locked — No Undo or Changes Allowed
+                        </Text>
+                      </View>
+                    )}
+
                     <TouchableOpacity
                       style={{
                         backgroundColor: '#0284c7',
@@ -25708,25 +26009,6 @@ function CricketAddaMain() {
                         📊 View Full Match Scorecard & Wagon Wheel →
                       </Text>
                     </TouchableOpacity>
-
-                    {isOfficialScorer && (
-                      <TouchableOpacity
-                        style={{
-                          backgroundColor: 'rgba(127, 29, 29, 0.75)',
-                          borderColor: '#ef4444',
-                          borderWidth: 1.2,
-                          paddingVertical: 12,
-                          borderRadius: 10,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                        onPress={handleUndoLastBall}
-                      >
-                        <Text style={{ color: '#fca5a5', fontSize: 13.5, fontWeight: '900' }}>
-                          ↩️ Undo / Correct Final Delivery
-                        </Text>
-                      </TouchableOpacity>
-                    )}
 
                     <TouchableOpacity
                       style={{
@@ -33597,8 +33879,52 @@ function CricketAddaMain() {
             )}
 
             {/* Scorer-Specific Options */}
-            {isOfficialScorer && (
+            {isOfficialScorer && isMatchOfficiallyEnded && (
+              <View style={{
+                paddingVertical: 11,
+                paddingHorizontal: 12,
+                borderRadius: 10,
+                backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                borderWidth: 1,
+                borderColor: '#10b981',
+                marginBottom: 4,
+                alignItems: 'center',
+              }}>
+                <Text style={{ color: '#6ee7b7', fontSize: 12, fontWeight: '800', textAlign: 'center' }}>
+                  🔒 Match Ended & Locked — No Undo or Changes Allowed
+                </Text>
+              </View>
+            )}
+
+            {isOfficialScorer && !isMatchOfficiallyEnded && (
               <>
+                {isSecondInningsFinished && (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setScorerActionsModalVisible(false);
+                      handleEndMatchFinalConfirm();
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                      paddingVertical: 11,
+                      paddingHorizontal: 12,
+                      borderRadius: 10,
+                      backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                      marginBottom: 8,
+                      borderWidth: 1.2,
+                      borderColor: '#10b981',
+                    }}
+                  >
+                    <Text style={{ fontSize: 18 }}>🏁</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '900' }}>End Match</Text>
+                      <Text style={{ color: '#6ee7b7', fontSize: 11 }}>Finalize result & permanently lock match</Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
+
                 {/* Option 3: End Inning / Revise Overs */}
                 <TouchableOpacity
                   onPress={() => {
@@ -34249,7 +34575,19 @@ function CricketAddaMain() {
               const mLogo2 = inn2ScorecardData?.logoUri || inn2ScorecardData?.logo || resolveTeamLogo({ name: mTeam2 }, allAvailableMatchTeams, usersDb) || currentMatchData.innings2?.logoUri || currentMatchData.logoB;
               const mShort1 = getTeamShortName(mTeam1, mFlag1);
               const mShort2 = getTeamShortName(mTeam2, mFlag2);
-              const displayResult = formatMatchResultWithTeams(matchResultText || currentMatchData?.result || 'Match Completed!', mTeam1, mTeam2);
+              let rawModalResult = matchResultText || currentMatchData?.pendingResult || currentMatchData?.result || '';
+              if (!rawModalResult && currentInnings === 2) {
+                if (targetRuns > 0 && liveRuns >= targetRuns) {
+                  const wktsRem = Math.max(0, maxWicketsForSquad - liveWickets);
+                  rawModalResult = `🎉 ${mTeam2} won by ${wktsRem} wicket${wktsRem === 1 ? '' : 's'}!`;
+                } else if (targetRuns > 0 && liveRuns === targetRuns - 1) {
+                  rawModalResult = '🤝 Match Tied!';
+                } else if (targetRuns > 0) {
+                  const runsDef = Math.max(0, targetRuns - 1 - liveRuns);
+                  rawModalResult = `🏆 ${mTeam1} won by ${runsDef} run${runsDef === 1 ? '' : 's'}!`;
+                }
+              }
+              const displayResult = formatMatchResultWithTeams(rawModalResult || 'Match Completed!', mTeam1, mTeam2);
 
               const dynamicBatting2 = typeof getDynamicBatting === 'function' ? getDynamicBatting(currentMatchData?.innings2?.batting) : (currentMatchData?.innings2?.batting || []);
               const dynamicBowling2 = typeof getDynamicBowling === 'function' ? getDynamicBowling(currentMatchData?.innings2?.bowling) : (currentMatchData?.innings2?.bowling || []);
@@ -34288,9 +34626,17 @@ function CricketAddaMain() {
                 <ScrollView showsVerticalScrollIndicator={false}>
                   <View style={{ alignItems: 'center', marginBottom: 10 }}>
                     <Text style={{ fontSize: 34, marginBottom: 4 }}>🏆</Text>
-                    <View style={{ backgroundColor: 'rgba(2, 132, 199, 0.25)', borderWidth: 1, borderColor: '#38bdf8', paddingHorizontal: 12, paddingVertical: 3.5, borderRadius: 20, marginBottom: 8 }}>
-                      <Text style={{ color: '#38bdf8', fontSize: 11.5, fontWeight: '900', letterSpacing: 0.8 }}>
-                        MATCH FINISHED
+                    <View style={{
+                      backgroundColor: isMatchOfficiallyEnded ? 'rgba(16, 185, 129, 0.2)' : 'rgba(2, 132, 199, 0.25)',
+                      borderWidth: 1,
+                      borderColor: isMatchOfficiallyEnded ? '#34d399' : '#38bdf8',
+                      paddingHorizontal: 12,
+                      paddingVertical: 3.5,
+                      borderRadius: 20,
+                      marginBottom: 8,
+                    }}>
+                      <Text style={{ color: isMatchOfficiallyEnded ? '#34d399' : '#38bdf8', fontSize: 11.5, fontWeight: '900', letterSpacing: 0.8 }}>
+                        {isMatchOfficiallyEnded ? 'MATCH ENDED • LOCKED 🔒' : '2ND INNINGS FINISHED'}
                       </Text>
                     </View>
                     <Text style={{ color: '#ffffff', fontSize: 19, fontWeight: '900', textAlign: 'center', marginVertical: 2 }}>
@@ -34592,6 +34938,66 @@ function CricketAddaMain() {
                   )}
 
                   {/* Action Buttons */}
+                  {isOfficialScorer && !isMatchOfficiallyEnded && (
+                    <>
+                      <TouchableOpacity
+                        style={{
+                          backgroundColor: '#10b981',
+                          borderWidth: 1.2,
+                          borderColor: '#34d399',
+                          paddingVertical: 12,
+                          borderRadius: 10,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginBottom: 8,
+                        }}
+                        onPress={handleEndMatchFinalConfirm}
+                      >
+                        <Text style={{ color: '#022c22', fontSize: 14, fontWeight: '900' }}>
+                          🏁 End Match
+                        </Text>
+                        <Text style={{ color: '#064e3b', fontSize: 10, fontWeight: '700', marginTop: 1 }}>
+                          Lock final result & awards (No Undo / No Changes afterwards)
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={{
+                          backgroundColor: 'rgba(127, 29, 29, 0.75)',
+                          borderColor: '#ef4444',
+                          borderWidth: 1.2,
+                          paddingVertical: 10,
+                          borderRadius: 10,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginBottom: 8,
+                        }}
+                        onPress={handleUndoLastBall}
+                      >
+                        <Text style={{ color: '#fca5a5', fontSize: 13, fontWeight: '900' }}>
+                          ↩️ Undo / Correct Final Delivery
+                        </Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+
+                  {isMatchOfficiallyEnded && (
+                    <View style={{
+                      backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                      borderColor: '#10b981',
+                      borderWidth: 1,
+                      paddingVertical: 9,
+                      paddingHorizontal: 10,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      marginBottom: 8,
+                    }}>
+                      <Text style={{ color: '#6ee7b7', fontSize: 11.5, fontWeight: '800', textAlign: 'center' }}>
+                        🔒 Match Ended & Locked — No Undo or Changes Allowed
+                      </Text>
+                    </View>
+                  )}
+
                   <TouchableOpacity
                     style={{
                       backgroundColor: '#0284c7',
@@ -34612,26 +35018,6 @@ function CricketAddaMain() {
                       📊 View Full Match Scorecard & Wagon Wheel →
                     </Text>
                   </TouchableOpacity>
-
-                  {isOfficialScorer && (
-                    <TouchableOpacity
-                      style={{
-                        backgroundColor: 'rgba(127, 29, 29, 0.75)',
-                        borderColor: '#ef4444',
-                        borderWidth: 1.2,
-                        paddingVertical: 10,
-                        borderRadius: 10,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        marginBottom: 8,
-                      }}
-                      onPress={handleUndoLastBall}
-                    >
-                      <Text style={{ color: '#fca5a5', fontSize: 13, fontWeight: '900' }}>
-                        ↩️ Undo / Correct Final Delivery
-                      </Text>
-                    </TouchableOpacity>
-                  )}
 
                   <TouchableOpacity
                     style={{

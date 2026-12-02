@@ -534,6 +534,24 @@ export async function recordBallDeliveryAtomic(matchId, ballData) {
     const matchRef = ref(db, `matches/${id}`);
     const seqRef = ref(db, `matches/${id}/nextBallSeq`);
 
+    // Server-side lock check: Reject new deliveries once match is officially ended & locked
+    const [statusSnap, lockedSnap, finalizedSnap] = await Promise.all([
+      get(ref(db, `matches/${id}/status`)),
+      get(ref(db, `matches/${id}/isLocked`)),
+      get(ref(db, `matches/${id}/isFinalized`)),
+    ]);
+    const remoteStatus = statusSnap.val();
+    const isRemoteLocked = Boolean(
+      lockedSnap.val() === true ||
+      finalizedSnap.val() === true ||
+      remoteStatus === 'completed' ||
+      remoteStatus === 'finished' ||
+      remoteStatus === 'abandoned'
+    );
+    if (isRemoteLocked) {
+      return { success: false, error: 'Match is officially ended and locked. No changes allowed.' };
+    }
+
     // Step 1: Concurrency-safe monotonic sequence allocation via runTransaction
     const txResult = await runTransaction(seqRef, (currentSeq) => {
       const next = (typeof currentSeq === 'number' && currentSeq > 0) ? currentSeq : 1;
@@ -628,6 +646,24 @@ export async function undoLastBallDeliveryAtomic(matchId, senderClientId = '') {
     const id = String(matchId).trim();
     const matchRef = ref(db, `matches/${id}`);
     const ballsRef = ref(db, `matches/${id}/balls`);
+
+    // Server-side lock check: Reject undo once match is officially ended & locked
+    const [statusSnap, lockedSnap, finalizedSnap] = await Promise.all([
+      get(ref(db, `matches/${id}/status`)),
+      get(ref(db, `matches/${id}/isLocked`)),
+      get(ref(db, `matches/${id}/isFinalized`)),
+    ]);
+    const remoteStatus = statusSnap.val();
+    const isRemoteLocked = Boolean(
+      lockedSnap.val() === true ||
+      finalizedSnap.val() === true ||
+      remoteStatus === 'completed' ||
+      remoteStatus === 'finished' ||
+      remoteStatus === 'abandoned'
+    );
+    if (isRemoteLocked) {
+      return { success: false, error: 'Match is officially ended and locked. Undo is disabled.' };
+    }
 
     const snapshot = await get(ballsRef);
     if (!snapshot.exists()) {
