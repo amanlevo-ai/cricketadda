@@ -28170,14 +28170,47 @@ function CricketAddaMain() {
                             <Text style={{ color: currentTheme.isLight ? '#0284c7' : '#7dd3fc', fontSize: 11.5, fontWeight: 'bold' }}>
                               {pom.team}
                             </Text>
-                            <Text style={{ color: currentTheme.isLight ? '#475569' : '#cbd5e1', fontSize: 11, marginTop: 2 }}>
-                              {[
-                                pom.runs > 0 ? `🏏 ${pom.runs} runs (${pom.balls}b)` : null,
-                                pom.wickets > 0 ? `🎯 ${pom.wickets}/${pom.runsConceded} (${pom.overs} ov)` : null,
-                                pom.catches > 0 ? `🧤 ${pom.catches} ct` : null,
-                                pom.runOuts > 0 ? `⚡ ${pom.runOuts} ro` : null,
-                              ].filter(Boolean).join(' • ') || '🌟 Match Winning Impact'}
-                            </Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 3 }}>
+                              {pom.runs > 0 && (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                  <RealisticCricketBatIcon size={12.5} gripColor="#facc15" />
+                                  <Text style={{ color: currentTheme.isLight ? '#475569' : '#cbd5e1', fontSize: 11, fontWeight: '700' }}>
+                                    {pom.runs} runs ({pom.balls}b)
+                                  </Text>
+                                </View>
+                              )}
+                              {pom.runs > 0 && (pom.wickets > 0 || pom.catches > 0 || pom.stumpings > 0 || pom.runOuts > 0) && (
+                                <Text style={{ color: currentTheme.isLight ? '#94a3b8' : '#64748b', fontSize: 10 }}>•</Text>
+                              )}
+                              {pom.wickets > 0 && (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                  <RealisticCricketLeatherBall size={10.5} />
+                                  <Text style={{ color: currentTheme.isLight ? '#475569' : '#cbd5e1', fontSize: 11, fontWeight: '700' }}>
+                                    {pom.wickets}/{pom.runsConceded} ({pom.overs} ov)
+                                  </Text>
+                                </View>
+                              )}
+                              {pom.wickets > 0 && (pom.catches > 0 || pom.stumpings > 0 || pom.runOuts > 0) && (
+                                <Text style={{ color: currentTheme.isLight ? '#94a3b8' : '#64748b', fontSize: 10 }}>•</Text>
+                              )}
+                              {(pom.catches > 0 || pom.stumpings > 0 || pom.runOuts > 0) && (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                  <RealisticFieldingGloveIcon size={12} />
+                                  <Text style={{ color: currentTheme.isLight ? '#475569' : '#cbd5e1', fontSize: 11, fontWeight: '700' }}>
+                                    {[
+                                      pom.catches > 0 ? `${pom.catches} ct` : null,
+                                      pom.stumpings > 0 ? `${pom.stumpings} st` : null,
+                                      pom.runOuts > 0 ? `${pom.runOuts} ro` : null,
+                                    ].filter(Boolean).join(' ')}
+                                  </Text>
+                                </View>
+                              )}
+                              {!(pom.runs > 0 || pom.wickets > 0 || pom.catches > 0 || pom.stumpings > 0 || pom.runOuts > 0) && (
+                                <Text style={{ color: currentTheme.isLight ? '#475569' : '#cbd5e1', fontSize: 11 }}>
+                                  🌟 Match Winning Impact
+                                </Text>
+                              )}
+                            </View>
                           </View>
                         </View>
                       </TouchableOpacity>
@@ -28199,8 +28232,8 @@ function CricketAddaMain() {
                           }}
                         >
                           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                              <Text style={{ fontSize: 12 }}>🏏</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                              <RealisticCricketBatIcon size={13} gripColor="#facc15" />
                               <Text style={{ color: '#38bdf8', fontSize: 10, fontWeight: '900' }} numberOfLines={1}>
                                 BEST BATSMAN
                               </Text>
@@ -28238,8 +28271,8 @@ function CricketAddaMain() {
                           }}
                         >
                           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                              <Text style={{ fontSize: 12 }}>🎯</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                              <RealisticCricketLeatherBall size={11} />
                               <Text style={{ color: '#34d399', fontSize: 10, fontWeight: '900' }} numberOfLines={1}>
                                 BEST BOWLER
                               </Text>
@@ -28533,38 +28566,41 @@ function CricketAddaMain() {
                               </Text>
                             </View>
 
-                            {/* Formatted Match Stats Breakdown (Clean text, no unwanted icons) */}
-                            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginTop: 2 }}>
+                            {/* Formatted Match Stats Breakdown with realistic Bat / Ball / Fielding icons */}
+                            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginTop: 3 }}>
                               {(player.runs > 0 || player.balls > 0) && (
-                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: currentTheme.isLight ? '#0284c7' : '#38bdf8' }}>
-                                  {player.runs}r <Text style={{ fontSize: 9.5, fontWeight: '500', color: currentTheme.isLight ? '#64748b' : '#94a3b8' }}>({player.balls}b)</Text>
-                                </Text>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                  <RealisticCricketBatIcon size={12.5} gripColor="#facc15" />
+                                  <Text style={{ fontSize: 10.5, fontWeight: '700', color: currentTheme.isLight ? '#0284c7' : '#38bdf8' }}>
+                                    {player.runs}r <Text style={{ fontSize: 9.5, fontWeight: '500', color: currentTheme.isLight ? '#64748b' : '#94a3b8' }}>({player.balls}b)</Text>
+                                  </Text>
+                                </View>
                               )}
-                              {(player.runs > 0 || player.balls > 0) && (player.wickets > 0 || player.oversNum > 0 || player.catches > 0) && (
+                              {(player.runs > 0 || player.balls > 0) && (player.wickets > 0 || player.oversNum > 0 || player.catches > 0 || player.stumpings > 0 || player.runOuts > 0) && (
                                 <Text style={{ fontSize: 9, color: currentTheme.isLight ? '#cbd5e1' : '#334155' }}>•</Text>
                               )}
                               {(player.wickets > 0 || player.oversNum > 0) && (
-                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: currentTheme.isLight ? '#059669' : '#34d399' }}>
-                                  {player.wickets}/{player.runsConceded}
-                                </Text>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                  <RealisticCricketLeatherBall size={10.5} />
+                                  <Text style={{ fontSize: 10.5, fontWeight: '700', color: currentTheme.isLight ? '#059669' : '#34d399' }}>
+                                    {player.wickets}/{player.runsConceded}
+                                  </Text>
+                                </View>
                               )}
-                              {((player.runs > 0 || player.balls > 0 || player.wickets > 0 || player.oversNum > 0) && (player.catches > 0 || player.stumpings > 0 || player.runOuts > 0)) && (
+                              {(player.wickets > 0 || player.oversNum > 0) && (player.catches > 0 || player.stumpings > 0 || player.runOuts > 0) && (
                                 <Text style={{ fontSize: 9, color: currentTheme.isLight ? '#cbd5e1' : '#334155' }}>•</Text>
                               )}
-                              {player.catches > 0 && (
-                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: currentTheme.isLight ? '#d97706' : '#fbbf24' }}>
-                                  {player.catches} ct
-                                </Text>
-                              )}
-                              {player.stumpings > 0 && (
-                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: currentTheme.isLight ? '#d97706' : '#fbbf24' }}>
-                                  {player.stumpings} st
-                                </Text>
-                              )}
-                              {player.runOuts > 0 && (
-                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: currentTheme.isLight ? '#d97706' : '#fbbf24' }}>
-                                  {player.runOuts} ro
-                                </Text>
+                              {(player.catches > 0 || player.stumpings > 0 || player.runOuts > 0) && (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                  <RealisticFieldingGloveIcon size={12} />
+                                  <Text style={{ fontSize: 10.5, fontWeight: '700', color: currentTheme.isLight ? '#d97706' : '#fbbf24' }}>
+                                    {[
+                                      player.catches > 0 ? `${player.catches} ct` : null,
+                                      player.stumpings > 0 ? `${player.stumpings} st` : null,
+                                      player.runOuts > 0 ? `${player.runOuts} ro` : null,
+                                    ].filter(Boolean).join(' ')}
+                                  </Text>
+                                </View>
                               )}
                             </View>
                           </View>
@@ -34393,14 +34429,47 @@ function CricketAddaMain() {
                               <Text style={{ color: '#7dd3fc', fontSize: 11.5, fontWeight: 'bold' }}>
                                 {pom.team}
                               </Text>
-                              <Text style={{ color: '#cbd5e1', fontSize: 11, marginTop: 2 }}>
-                                {[
-                                  pom.runs > 0 ? `🏏 ${pom.runs} runs (${pom.balls}b)` : null,
-                                  pom.wickets > 0 ? `🎯 ${pom.wickets}/${pom.runsConceded} (${pom.overs} ov)` : null,
-                                  pom.catches > 0 ? `🧤 ${pom.catches} ct` : null,
-                                  pom.runOuts > 0 ? `⚡ ${pom.runOuts} ro` : null,
-                                ].filter(Boolean).join(' • ') || '🌟 Match Winning Impact'}
-                              </Text>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 3 }}>
+                                {pom.runs > 0 && (
+                                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                    <RealisticCricketBatIcon size={12.5} gripColor="#facc15" />
+                                    <Text style={{ color: '#cbd5e1', fontSize: 11, fontWeight: '700' }}>
+                                      {pom.runs} runs ({pom.balls}b)
+                                    </Text>
+                                  </View>
+                                )}
+                                {pom.runs > 0 && (pom.wickets > 0 || pom.catches > 0 || pom.stumpings > 0 || pom.runOuts > 0) && (
+                                  <Text style={{ color: '#64748b', fontSize: 10 }}>•</Text>
+                                )}
+                                {pom.wickets > 0 && (
+                                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                    <RealisticCricketLeatherBall size={10.5} />
+                                    <Text style={{ color: '#cbd5e1', fontSize: 11, fontWeight: '700' }}>
+                                      {pom.wickets}/{pom.runsConceded} ({pom.overs} ov)
+                                    </Text>
+                                  </View>
+                                )}
+                                {pom.wickets > 0 && (pom.catches > 0 || pom.stumpings > 0 || pom.runOuts > 0) && (
+                                  <Text style={{ color: '#64748b', fontSize: 10 }}>•</Text>
+                                )}
+                                {(pom.catches > 0 || pom.stumpings > 0 || pom.runOuts > 0) && (
+                                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                    <RealisticFieldingGloveIcon size={12} />
+                                    <Text style={{ color: '#cbd5e1', fontSize: 11, fontWeight: '700' }}>
+                                      {[
+                                        pom.catches > 0 ? `${pom.catches} ct` : null,
+                                        pom.stumpings > 0 ? `${pom.stumpings} st` : null,
+                                        pom.runOuts > 0 ? `${pom.runOuts} ro` : null,
+                                      ].filter(Boolean).join(' ')}
+                                    </Text>
+                                  </View>
+                                )}
+                                {!(pom.runs > 0 || pom.wickets > 0 || pom.catches > 0 || pom.stumpings > 0 || pom.runOuts > 0) && (
+                                  <Text style={{ color: '#cbd5e1', fontSize: 11 }}>
+                                    🌟 Match Winning Impact
+                                  </Text>
+                                )}
+                              </View>
                             </View>
                           </View>
                         </View>
@@ -34419,8 +34488,8 @@ function CricketAddaMain() {
                               padding: 10,
                             }}
                           >
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 6 }}>
-                              <Text style={{ fontSize: 12 }}>🏏</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 6 }}>
+                              <RealisticCricketBatIcon size={13} gripColor="#facc15" />
                               <Text style={{ color: '#38bdf8', fontSize: 10, fontWeight: '900' }} numberOfLines={1}>
                                 BEST BATSMAN
                               </Text>
@@ -34453,8 +34522,8 @@ function CricketAddaMain() {
                               padding: 10,
                             }}
                           >
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 6 }}>
-                              <Text style={{ fontSize: 12 }}>🎯</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 6 }}>
+                              <RealisticCricketLeatherBall size={11} />
                               <Text style={{ color: '#34d399', fontSize: 10, fontWeight: '900' }} numberOfLines={1}>
                                 BEST BOWLER
                               </Text>
@@ -34524,13 +34593,22 @@ function CricketAddaMain() {
 
                                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                     {p.battingPts > 0 && (
-                                      <Text style={{ color: '#cbd5e1', fontSize: 10, fontWeight: '700' }}>🏏 {p.battingPts}</Text>
+                                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2.5 }}>
+                                        <RealisticCricketBatIcon size={11} gripColor="#facc15" />
+                                        <Text style={{ color: '#cbd5e1', fontSize: 10, fontWeight: '700' }}>{p.battingPts}</Text>
+                                      </View>
                                     )}
                                     {p.bowlingPts > 0 && (
-                                      <Text style={{ color: '#cbd5e1', fontSize: 10, fontWeight: '700' }}>🎯 {p.bowlingPts}</Text>
+                                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2.5 }}>
+                                        <RealisticCricketLeatherBall size={9.5} />
+                                        <Text style={{ color: '#cbd5e1', fontSize: 10, fontWeight: '700' }}>{p.bowlingPts}</Text>
+                                      </View>
                                     )}
                                     {p.fieldingPts > 0 && (
-                                      <Text style={{ color: '#cbd5e1', fontSize: 10, fontWeight: '700' }}>🧤 {p.fieldingPts}</Text>
+                                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2.5 }}>
+                                        <RealisticFieldingGloveIcon size={11} />
+                                        <Text style={{ color: '#cbd5e1', fontSize: 10, fontWeight: '700' }}>{p.fieldingPts}</Text>
+                                      </View>
                                     )}
                                     <View style={{ backgroundColor: '#0284c7', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 5, marginLeft: 2 }}>
                                       <Text style={{ color: '#ffffff', fontSize: 10.5, fontWeight: '900' }}>
@@ -40982,15 +41060,24 @@ function CricketAddaMain() {
               {/* 3 Equal Flex Pills */}
               <View style={{ flexDirection: 'row', gap: 6 }}>
                 <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: currentTheme.isLight ? 'rgba(2, 132, 199, 0.12)' : 'rgba(2, 132, 199, 0.22)', borderWidth: 1, borderColor: 'rgba(56, 189, 248, 0.4)', paddingVertical: 5, borderRadius: 8 }}>
-                  <Text style={{ fontSize: 10.5, color: '#38bdf8', fontWeight: '800', letterSpacing: 0.5 }}>BAT</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <RealisticCricketBatIcon size={11.5} gripColor="#facc15" />
+                    <Text style={{ fontSize: 10.5, color: '#38bdf8', fontWeight: '800', letterSpacing: 0.5 }}>BAT</Text>
+                  </View>
                   <Text style={{ fontSize: 13, color: '#38bdf8', fontWeight: '900', marginTop: 1 }}>{selectedMvpPlayer?.battingPts || 0}</Text>
                 </View>
                 <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: currentTheme.isLight ? 'rgba(5, 150, 105, 0.12)' : 'rgba(5, 150, 105, 0.22)', borderWidth: 1, borderColor: 'rgba(52, 211, 153, 0.4)', paddingVertical: 5, borderRadius: 8 }}>
-                  <Text style={{ fontSize: 10.5, color: '#34d399', fontWeight: '800', letterSpacing: 0.5 }}>BOWL</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <RealisticCricketLeatherBall size={10} />
+                    <Text style={{ fontSize: 10.5, color: '#34d399', fontWeight: '800', letterSpacing: 0.5 }}>BOWL</Text>
+                  </View>
                   <Text style={{ fontSize: 13, color: '#34d399', fontWeight: '900', marginTop: 1 }}>{selectedMvpPlayer?.bowlingPts || 0}</Text>
                 </View>
                 <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: currentTheme.isLight ? 'rgba(217, 119, 6, 0.12)' : 'rgba(217, 119, 6, 0.22)', borderWidth: 1, borderColor: 'rgba(251, 191, 36, 0.4)', paddingVertical: 5, borderRadius: 8 }}>
-                  <Text style={{ fontSize: 10.5, color: '#fbbf24', fontWeight: '800', letterSpacing: 0.5 }}>FIELD</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <RealisticFieldingGloveIcon size={11.5} />
+                    <Text style={{ fontSize: 10.5, color: '#fbbf24', fontWeight: '800', letterSpacing: 0.5 }}>FIELD</Text>
+                  </View>
                   <Text style={{ fontSize: 13, color: '#fbbf24', fontWeight: '900', marginTop: 1 }}>{selectedMvpPlayer?.fieldingPts || 0}</Text>
                 </View>
               </View>
@@ -41008,7 +41095,10 @@ function CricketAddaMain() {
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, borderBottomWidth: 1, borderBottomColor: currentTheme.isLight ? '#e0f2fe' : 'rgba(30, 58, 95, 0.5)', paddingBottom: 6 }}>
-                  <Text style={{ fontSize: 13, fontWeight: '900', color: currentTheme.isLight ? '#0284c7' : '#38bdf8' }}>Batting Breakdown</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <RealisticCricketBatIcon size={14} gripColor="#facc15" />
+                    <Text style={{ fontSize: 13, fontWeight: '900', color: currentTheme.isLight ? '#0284c7' : '#38bdf8' }}>Batting Breakdown</Text>
+                  </View>
                   <View style={{ backgroundColor: 'rgba(56, 189, 248, 0.15)', borderWidth: 1, borderColor: '#38bdf8', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
                     <Text style={{ fontSize: 11, fontWeight: '900', color: '#38bdf8' }}>
                       {selectedMvpPlayer?.battingPts || 0} pts
@@ -41062,7 +41152,10 @@ function CricketAddaMain() {
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, borderBottomWidth: 1, borderBottomColor: currentTheme.isLight ? '#d1fae5' : 'rgba(6, 95, 70, 0.5)', paddingBottom: 6 }}>
-                  <Text style={{ fontSize: 13, fontWeight: '900', color: currentTheme.isLight ? '#059669' : '#34d399' }}>Bowling Breakdown</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <RealisticCricketLeatherBall size={12.5} />
+                    <Text style={{ fontSize: 13, fontWeight: '900', color: currentTheme.isLight ? '#059669' : '#34d399' }}>Bowling Breakdown</Text>
+                  </View>
                   <View style={{ backgroundColor: 'rgba(52, 211, 153, 0.15)', borderWidth: 1, borderColor: '#34d399', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
                     <Text style={{ fontSize: 11, fontWeight: '900', color: '#34d399' }}>
                       {selectedMvpPlayer?.bowlingPts || 0} pts
@@ -41116,7 +41209,10 @@ function CricketAddaMain() {
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, borderBottomWidth: 1, borderBottomColor: currentTheme.isLight ? '#fef3c7' : 'rgba(120, 53, 15, 0.5)', paddingBottom: 6 }}>
-                  <Text style={{ fontSize: 13, fontWeight: '900', color: currentTheme.isLight ? '#d97706' : '#fbbf24' }}>Fielding Breakdown</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <RealisticFieldingGloveIcon size={14} />
+                    <Text style={{ fontSize: 13, fontWeight: '900', color: currentTheme.isLight ? '#d97706' : '#fbbf24' }}>Fielding Breakdown</Text>
+                  </View>
                   <View style={{ backgroundColor: 'rgba(251, 191, 36, 0.15)', borderWidth: 1, borderColor: '#fbbf24', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
                     <Text style={{ fontSize: 11, fontWeight: '900', color: '#fbbf24' }}>
                       {selectedMvpPlayer?.fieldingPts || 0} pts
