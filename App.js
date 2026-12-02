@@ -11868,18 +11868,54 @@ function CricketAddaMain() {
         allAvailableMatchTeams,
         usersDb
       );
+      const runsA = Number(innA?.runs ?? 0);
+      const runsB = Number(innB?.runs ?? 0);
+      const wktsB = Number(innB?.wickets ?? 0);
+      const cleanRawResult = m.result ? formatMatchResultWithTeams(String(m.result), tA, tB) : '';
+      const strippedResult = cleanRawResult.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/gu, '').trim();
+
+      let winnerSide = 'tie';
+      if (m.winner) {
+        const wClean = String(m.winner).trim().toLowerCase();
+        if (wClean === tA.toLowerCase().trim()) winnerSide = 'A';
+        else if (wClean === tB.toLowerCase().trim()) winnerSide = 'B';
+      } else if (strippedResult) {
+        const rLow = strippedResult.toLowerCase();
+        if (rLow.includes(`${tA.toLowerCase().trim()} won`)) winnerSide = 'A';
+        else if (rLow.includes(`${tB.toLowerCase().trim()} won`)) winnerSide = 'B';
+        else if (!rLow.includes('tied') && !rLow.includes('tie') && !rLow.includes('abandoned')) {
+          winnerSide = runsB > runsA ? 'B' : (runsA > runsB ? 'A' : 'tie');
+        }
+      } else {
+        winnerSide = runsB > runsA ? 'B' : (runsA > runsB ? 'A' : 'tie');
+      }
+
+      let resultSummary = strippedResult;
+      if (!resultSummary) {
+        if (winnerSide === 'B') {
+          resultSummary = `${tB} won by ${Math.max(1, 10 - wktsB)} wickets`;
+        } else if (winnerSide === 'A') {
+          const diff = runsA - runsB;
+          resultSummary = `${tA} won by ${diff} run${diff === 1 ? '' : 's'}`;
+        } else {
+          resultSummary = 'Match Tied';
+        }
+      }
+
       return {
         id: m.id,
         teamA: tA,
         flagA: m.flagA || innA?.flag || '🦁',
         logoA,
-        scoreANum: `${innA?.runs ?? 0}/${innA?.wickets ?? 0}`,
+        scoreANum: `${runsA}/${innA?.wickets ?? 0}`,
         scoreAOvers: `${innA?.overs ?? '20.0'} Ov`,
         teamB: tB,
         flagB: m.flagB || innB?.flag || '⚔️',
         logoB,
-        scoreBNum: `${innB?.runs ?? 0}/${innB?.wickets ?? 0}`,
+        scoreBNum: `${runsB}/${wktsB}`,
         scoreBOvers: `${innB?.overs ?? '20.0'} Ov`,
+        winnerSide,
+        resultSummary,
         result: m.userResult || (m.winner ? (m.winner === tA ? 'Won' : 'Lost') : 'Won'),
         date: m.date || '27 Sep 2026',
         format: m.format || m.matchType || 'T20',
@@ -11898,10 +11934,155 @@ function CricketAddaMain() {
       const tB = (rm.teamB || '').toLowerCase();
       const fmt = (rm.format || '').toLowerCase();
       const dt = (rm.date || '').toLowerCase();
-      const res = (rm.result || '').toLowerCase();
+      const res = (rm.resultSummary || rm.result || '').toLowerCase();
       return tA.includes(q) || tB.includes(q) || fmt.includes(q) || dt.includes(q) || res.includes(q);
     });
   }, [displayRecentMatches, allRecentSearchQuery]);
+
+  const renderRecentMatchCard = (rm, key, onPressCard) => {
+    const logoA = rm.logoA ? { uri: rm.logoA } : getDashTeamLogo(rm.teamA);
+    const logoB = rm.logoB ? { uri: rm.logoB } : getDashTeamLogo(rm.teamB);
+    const isWinA = rm.winnerSide === 'A';
+    const isWinB = rm.winnerSide === 'B';
+
+    return (
+      <TouchableOpacity
+        key={key}
+        style={[
+          styles.dashRecentMatchCard,
+          {
+            flexDirection: 'column',
+            alignItems: 'stretch',
+            paddingVertical: 8,
+            paddingHorizontal: 10,
+            gap: 6,
+          },
+        ]}
+        onPress={onPressCard}
+        activeOpacity={0.8}
+      >
+        {/* Top Row: Team A | Scores + VS | Team B */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          {/* Left: Team A */}
+          <View style={[styles.dashRecentTeamBox, { flex: 1.2 }]}>
+            <View style={{
+              width: 28,
+              height: 28,
+              borderRadius: 7,
+              backgroundColor: isWinA ? 'rgba(16, 185, 129, 0.16)' : '#0a192f',
+              borderWidth: isWinA ? 1.5 : 1,
+              borderColor: isWinA ? '#10b981' : '#1e3a5f',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+            }}>
+              {logoA ? (
+                <Image source={logoA} style={{ width: 25, height: 25, borderRadius: 5 }} resizeMode={rm.logoA ? 'cover' : 'contain'} />
+              ) : (
+                <Text style={{ fontSize: 16 }}>{rm.flagA || '🐯'}</Text>
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text
+                style={[
+                  styles.dashRecentTeamName,
+                  isWinA ? { color: '#4ade80', fontWeight: '900' } : { color: '#cbd5e1', fontWeight: '700' },
+                ]}
+                numberOfLines={1}
+              >
+                {rm.teamA}
+              </Text>
+              {isWinA && (
+                <Text style={{ color: '#34d399', fontSize: 8.5, fontWeight: '900', letterSpacing: 0.3 }}>
+                  ★ WINNER
+                </Text>
+              )}
+            </View>
+          </View>
+
+          {/* Center: Scores & VS */}
+          <View style={styles.dashRecentCenterCol}>
+            <View style={styles.dashRecentScoreRow}>
+              <View style={styles.dashRecentScoreBox}>
+                <Text style={[styles.dashRecentScoreNum, isWinA ? { color: '#4ade80' } : { color: '#e2e8f0' }]}>{rm.scoreANum}</Text>
+                <Text style={styles.dashRecentOversNum}>{rm.scoreAOvers}</Text>
+              </View>
+
+              <View style={styles.dashRecentVsCircle}>
+                <Text style={styles.dashRecentVsText}>VS</Text>
+              </View>
+
+              <View style={styles.dashRecentScoreBox}>
+                <Text style={[styles.dashRecentScoreNum, isWinB ? { color: '#4ade80' } : { color: '#e2e8f0' }]}>{rm.scoreBNum}</Text>
+                <Text style={styles.dashRecentOversNum}>{rm.scoreBOvers}</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Right: Team B */}
+          <View style={[styles.dashRecentTeamBoxRight, { flex: 1.2 }]}>
+            <View style={{ flex: 1, alignItems: 'flex-end' }}>
+              <Text
+                style={[
+                  styles.dashRecentTeamNameRight,
+                  isWinB ? { color: '#4ade80', fontWeight: '900' } : { color: '#cbd5e1', fontWeight: '700' },
+                ]}
+                numberOfLines={1}
+              >
+                {rm.teamB}
+              </Text>
+              {isWinB && (
+                <Text style={{ color: '#34d399', fontSize: 8.5, fontWeight: '900', letterSpacing: 0.3 }}>
+                  ★ WINNER
+                </Text>
+              )}
+            </View>
+            <View style={{
+              width: 28,
+              height: 28,
+              borderRadius: 7,
+              backgroundColor: isWinB ? 'rgba(16, 185, 129, 0.16)' : '#0a192f',
+              borderWidth: isWinB ? 1.5 : 1,
+              borderColor: isWinB ? '#10b981' : '#1e3a5f',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+            }}>
+              {logoB ? (
+                <Image source={logoB} style={{ width: 25, height: 25, borderRadius: 5 }} resizeMode={rm.logoB ? 'cover' : 'contain'} />
+              ) : (
+                <Text style={{ fontSize: 16 }}>{rm.flagB || '⚔️'}</Text>
+              )}
+            </View>
+          </View>
+        </View>
+
+        {/* Bottom Centered Date + Match Result Strip */}
+        <View style={{
+          alignItems: 'center',
+          borderTopWidth: 0.7,
+          borderTopColor: 'rgba(56, 189, 248, 0.14)',
+          paddingTop: 4,
+          gap: 2,
+        }}>
+          <Text style={[styles.dashRecentDateCentered, { marginTop: 0 }]}>
+            {rm.date} • {rm.format}
+          </Text>
+          <Text
+            style={{
+              color: rm.winnerSide === 'tie' ? '#fbbf24' : '#34d399',
+              fontSize: 10.5,
+              fontWeight: '800',
+              textAlign: 'center',
+            }}
+            numberOfLines={1}
+          >
+            {rm.winnerSide === 'tie' ? `🤝 ${rm.resultSummary}` : `🏆 ${rm.resultSummary}`}
+          </Text>
+        </View>
+      </TouchableOpacity>
+    );
+  };
 
   const toggleExtraType = type => {
     if (!isOfficialScorer) return;
@@ -23775,75 +23956,9 @@ function CricketAddaMain() {
               persistentScrollbar={true}
               indicatorStyle="white"
             >
-              {displayRecentMatches.map((rm, idx) => {
-                const logoA = rm.logoA ? { uri: rm.logoA } : getDashTeamLogo(rm.teamA);
-                const logoB = rm.logoB ? { uri: rm.logoB } : getDashTeamLogo(rm.teamB);
-                const isWon = rm.result === 'Won';
-
-                return (
-                  <TouchableOpacity
-                    key={rm.id || `rm_${idx}`}
-                    style={styles.dashRecentMatchCard}
-                    onPress={() => openMatchScorecard(rm.id)}
-                    activeOpacity={0.8}
-                  >
-                    {/* Left: Team 1 Emblem + Full Name (wraps if needed) */}
-                    <View style={styles.dashRecentTeamBox}>
-                      {logoA ? (
-                        <Image source={logoA} style={[styles.dashRecentLogo, rm.logoA && { borderRadius: 6 }]} resizeMode={rm.logoA ? 'cover' : 'contain'} />
-                      ) : (
-                        <Text style={{ fontSize: 18 }}>{rm.flagA || '🐯'}</Text>
-                      )}
-                      <Text style={styles.dashRecentTeamName}>{rm.teamA}</Text>
-                    </View>
-
-                    {/* Center: Scores & Centered Date/Format Below */}
-                    <View style={styles.dashRecentCenterCol}>
-                      <View style={styles.dashRecentScoreRow}>
-                        <View style={styles.dashRecentScoreBox}>
-                          <Text style={styles.dashRecentScoreNum}>{rm.scoreANum}</Text>
-                          <Text style={styles.dashRecentOversNum}>{rm.scoreAOvers}</Text>
-                        </View>
-
-                        {/* VS Circle */}
-                        <View style={styles.dashRecentVsCircle}>
-                          <Text style={styles.dashRecentVsText}>VS</Text>
-                        </View>
-
-                        <View style={styles.dashRecentScoreBox}>
-                          <Text style={styles.dashRecentScoreNum}>{rm.scoreBNum}</Text>
-                          <Text style={styles.dashRecentOversNum}>{rm.scoreBOvers}</Text>
-                        </View>
-                      </View>
-
-                      {/* Date and format centered directly under score */}
-                      <Text style={styles.dashRecentDateCentered}>
-                        {rm.date} • {rm.format}
-                      </Text>
-                    </View>
-
-                    {/* Right: Full Name + Team 2 Emblem */}
-                    <View style={styles.dashRecentTeamBoxRight}>
-                      <Text style={styles.dashRecentTeamNameRight}>{rm.teamB}</Text>
-                      {logoB ? (
-                        <Image source={logoB} style={[styles.dashRecentLogo, rm.logoB && { borderRadius: 6 }]} resizeMode={rm.logoB ? 'cover' : 'contain'} />
-                      ) : (
-                        <Text style={{ fontSize: 18 }}>{rm.flagB || '⚔️'}</Text>
-                      )}
-                    </View>
-
-                    {/* Far Right: Result Badge without > icon */}
-                    <View style={styles.dashRecentEndCol}>
-                      <View style={[
-                        styles.dashResultBadge,
-                        { backgroundColor: isWon ? '#16a34a' : '#dc2626' }
-                      ]}>
-                        <Text style={styles.dashResultBadgeText}>{rm.result}</Text>
-                      </View>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
+              {displayRecentMatches.map((rm, idx) =>
+                renderRecentMatchCard(rm, rm.id || `rm_${idx}`, () => openMatchScorecard(rm.id))
+              )}
             </ScrollView>
             ) : (
               <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 22 }}>
@@ -27685,7 +27800,7 @@ function CricketAddaMain() {
                           borderRadius: 5,
                         }}>
                           <Text style={{ color: '#34d399', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.5 }}>
-                            ✓ FINAL
+                            ✓ COMPLETED
                           </Text>
                         </View>
                       ) : (
@@ -27841,9 +27956,9 @@ function CricketAddaMain() {
                       borderColor: currentTheme.isLight ? '#86efac' : 'rgba(16, 185, 129, 0.45)',
                       borderWidth: 1.2,
                       borderRadius: 10,
-                      paddingVertical: 7,
+                      paddingVertical: 6.5,
                       paddingHorizontal: 12,
-                      marginBottom: 8,
+                      marginBottom: 2,
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}>
@@ -35269,73 +35384,12 @@ function CricketAddaMain() {
                 <Text style={{ color: '#64748b', fontSize: 12, marginTop: 4 }}>Try searching for a different team or tournament</Text>
               </View>
             ) : (
-              filteredAllRecentMatches.map((rm, idx) => {
-                const logoA = rm.logoA ? { uri: rm.logoA } : getDashTeamLogo(rm.teamA);
-                const logoB = rm.logoB ? { uri: rm.logoB } : getDashTeamLogo(rm.teamB);
-                const isWon = rm.result === 'Won';
-
-                return (
-                  <TouchableOpacity
-                    key={rm.id || `all_rm_${idx}`}
-                    style={styles.dashRecentMatchCard}
-                    onPress={() => {
-                      setShowAllRecentModal(false);
-                      openMatchScorecard(rm.id);
-                    }}
-                    activeOpacity={0.8}
-                  >
-                    {/* Left: Team 1 */}
-                    <View style={styles.dashRecentTeamBox}>
-                      {logoA ? (
-                        <Image source={logoA} style={[styles.dashRecentLogo, rm.logoA && { borderRadius: 6 }]} resizeMode={rm.logoA ? 'cover' : 'contain'} />
-                      ) : (
-                        <Text style={{ fontSize: 18 }}>{rm.flagA || '🐯'}</Text>
-                      )}
-                      <Text style={styles.dashRecentTeamName}>{rm.teamA}</Text>
-                    </View>
-
-                    {/* Center: Scores & Date */}
-                    <View style={styles.dashRecentCenterCol}>
-                      <View style={styles.dashRecentScoreRow}>
-                        <View style={styles.dashRecentScoreBox}>
-                          <Text style={styles.dashRecentScoreNum}>{rm.scoreANum}</Text>
-                          <Text style={styles.dashRecentOversNum}>{rm.scoreAOvers}</Text>
-                        </View>
-                        <View style={styles.dashRecentVsCircle}>
-                          <Text style={styles.dashRecentVsText}>VS</Text>
-                        </View>
-                        <View style={styles.dashRecentScoreBox}>
-                          <Text style={styles.dashRecentScoreNum}>{rm.scoreBNum}</Text>
-                          <Text style={styles.dashRecentOversNum}>{rm.scoreBOvers}</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.dashRecentDateCentered}>
-                        {rm.date} • {rm.format}
-                      </Text>
-                    </View>
-
-                    {/* Right: Team 2 */}
-                    <View style={styles.dashRecentTeamBoxRight}>
-                      <Text style={styles.dashRecentTeamNameRight}>{rm.teamB}</Text>
-                      {logoB ? (
-                        <Image source={logoB} style={[styles.dashRecentLogo, rm.logoB && { borderRadius: 6 }]} resizeMode={rm.logoB ? 'cover' : 'contain'} />
-                      ) : (
-                        <Text style={{ fontSize: 18 }}>{rm.flagB || '⚔️'}</Text>
-                      )}
-                    </View>
-
-                    {/* Far Right: Result Badge */}
-                    <View style={styles.dashRecentEndCol}>
-                      <View style={[
-                        styles.dashResultBadge,
-                        { backgroundColor: isWon ? '#16a34a' : '#dc2626' }
-                      ]}>
-                        <Text style={styles.dashResultBadgeText}>{rm.result}</Text>
-                      </View>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })
+              filteredAllRecentMatches.map((rm, idx) =>
+                renderRecentMatchCard(rm, rm.id || `all_rm_${idx}`, () => {
+                  setShowAllRecentModal(false);
+                  openMatchScorecard(rm.id);
+                })
+              )
             )}
           </ScrollView>
         </View>
@@ -48175,7 +48229,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#1e293b',
     padding: 3,
-    marginVertical: 10,
+    marginTop: 4,
+    marginBottom: 6,
   },
   scorecardSubTabBtn: {
     flex: 1,
