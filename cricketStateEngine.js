@@ -180,7 +180,7 @@ export function deriveInningsStateFromDeliveries(deliveries = [], inningsNum = 1
         singles: 0,
         doubles: 0,
         triples: 0,
-        isNotOut: true,
+        isNotOut: false,
         dismissal: 'yet to bat',
         strikeRate: '0.0',
         battingOrder: Object.keys(battersMap).length + 1,
@@ -314,11 +314,17 @@ export function deriveInningsStateFromDeliveries(deliveries = [], inningsNum = 1
   // Set opening batters to 'batting *'
   if (currentStriker) {
     const sB = findBatterEntry(currentStriker);
-    if (sB) sB.dismissal = 'batting *';
+    if (sB) {
+      sB.dismissal = 'batting *';
+      sB.isNotOut = true;
+    }
   }
   if (currentNonStriker) {
     const nsB = findBatterEntry(currentNonStriker);
-    if (nsB) nsB.dismissal = 'batting *';
+    if (nsB) {
+      nsB.dismissal = 'batting *';
+      nsB.isNotOut = true;
+    }
   }
 
   // 2. Replay all delivery events sequentially
@@ -369,37 +375,54 @@ export function deriveInningsStateFromDeliveries(deliveries = [], inningsNum = 1
       extrasBreakdown.legByes += addedRuns;
       extrasBreakdown.total += addedRuns;
     } else if (extraType === 'penalty') {
-      const pen = Number(d.extraPenalty !== undefined ? d.extraPenalty : (d.penaltyRuns !== undefined ? d.penaltyRuns : 5));
+      const rawPen = Number(d.extraPenalty || d.penaltyRuns || 0);
+      const runsOffBatForPen = penaltyDelType === 'bat'
+        ? Number(d.runsOffBat !== undefined ? d.runsOffBat : (d.penaltyCompletedRuns || d.batterRuns || 0))
+        : 0;
+      const wideRuns = penaltyDelType === 'wide'
+        ? Number(d.wideRuns !== undefined ? d.wideRuns : Math.max(0, addedRuns - (rawPen > 0 ? rawPen : 5)))
+        : 0;
+      const byeRuns = penaltyDelType === 'bye'
+        ? Number(d.byeRuns !== undefined ? d.byeRuns : Math.max(0, addedRuns - (rawPen > 0 ? rawPen : 5)))
+        : 0;
+      const legByeRuns = penaltyDelType === 'legBye'
+        ? Number(d.legByeRuns !== undefined ? d.legByeRuns : Math.max(0, addedRuns - (rawPen > 0 ? rawPen : 5)))
+        : 0;
+      const pen = rawPen > 0
+        ? rawPen
+        : Math.max(0, addedRuns - runsOffBatForPen - wideRuns - byeRuns - legByeRuns);
+
       extrasBreakdown.penalty += pen;
       extrasBreakdown.total += pen;
 
-      if (penaltyDelType === 'wide') {
-        const wideRuns = Number(d.wideRuns !== undefined ? d.wideRuns : (addedRuns - pen));
-        if (wideRuns > 0) {
-          extrasBreakdown.wides += wideRuns;
-          extrasBreakdown.total += wideRuns;
-        }
-      } else if (penaltyDelType === 'bye') {
-        const byeRuns = Number(d.byeRuns !== undefined ? d.byeRuns : (addedRuns - pen));
-        if (byeRuns > 0) {
-          extrasBreakdown.byes += byeRuns;
-          extrasBreakdown.total += byeRuns;
-        }
-      } else if (penaltyDelType === 'legBye') {
-        const legByeRuns = Number(d.legByeRuns !== undefined ? d.legByeRuns : (addedRuns - pen));
-        if (legByeRuns > 0) {
-          extrasBreakdown.legByes += legByeRuns;
-          extrasBreakdown.total += legByeRuns;
-        }
+      if (wideRuns > 0) {
+        extrasBreakdown.wides += wideRuns;
+        extrasBreakdown.total += wideRuns;
+      }
+      if (byeRuns > 0) {
+        extrasBreakdown.byes += byeRuns;
+        extrasBreakdown.total += byeRuns;
+      }
+      if (legByeRuns > 0) {
+        extrasBreakdown.legByes += legByeRuns;
+        extrasBreakdown.total += legByeRuns;
       }
     }
 
     // --- Batter Accounting ---
     const strikerName = d.striker || currentStriker || 'Batter';
     const strikerBatter = getOrCreateBatter(strikerName, d.strikerId);
+    if (strikerBatter.dismissal === 'yet to bat') {
+      strikerBatter.dismissal = 'not out';
+    }
+    strikerBatter.isNotOut = true;
     currentStriker = strikerBatter.name;
     if (d.nonStriker) {
       const nonStrikerBatter = getOrCreateBatter(d.nonStriker, d.nonStrikerId);
+      if (nonStrikerBatter.dismissal === 'yet to bat') {
+        nonStrikerBatter.dismissal = 'not out';
+      }
+      nonStrikerBatter.isNotOut = true;
       currentNonStriker = nonStrikerBatter.name;
     }
 
@@ -421,7 +444,7 @@ export function deriveInningsStateFromDeliveries(deliveries = [], inningsNum = 1
       }
     } else if (extraType === 'penalty') {
       if (penaltyDelType === 'bat') {
-        runsOffBat = Number(d.runsOffBat !== undefined ? d.runsOffBat : (d.batterRuns || 0));
+        runsOffBat = Number(d.runsOffBat !== undefined ? d.runsOffBat : (d.penaltyCompletedRuns || d.batterRuns || 0));
       } else {
         runsOffBat = 0;
       }
@@ -461,7 +484,11 @@ export function deriveInningsStateFromDeliveries(deliveries = [], inningsNum = 1
           ? d.incomingBatter.trim()
           : (d.incomingBatter?.name ? String(d.incomingBatter.name).trim() : '');
         if (inc) {
-          getOrCreateBatter(inc, d.incomingBatterId || (typeof d.incomingBatter === 'object' ? d.incomingBatter.id : null));
+          const incBatter = getOrCreateBatter(inc, d.incomingBatterId || (typeof d.incomingBatter === 'object' ? d.incomingBatter.id : null));
+          if (incBatter.dismissal === 'yet to bat') {
+            incBatter.dismissal = 'not out';
+          }
+          incBatter.isNotOut = true;
         }
       }
     }
@@ -479,7 +506,9 @@ export function deriveInningsStateFromDeliveries(deliveries = [], inningsNum = 1
     let runsConceded = 0;
     if (extraType === 'penalty') {
       if (penaltyDelType === 'wide') {
-        runsConceded = Number(d.wideRuns !== undefined ? d.wideRuns : (addedRuns - Number(d.extraPenalty !== undefined ? d.extraPenalty : 5)));
+        const rawPenForBowl = Number(d.extraPenalty || d.penaltyRuns || 0);
+        const penForBowl = rawPenForBowl > 0 ? rawPenForBowl : 5;
+        runsConceded = Number(d.wideRuns !== undefined ? d.wideRuns : Math.max(0, addedRuns - penForBowl));
       } else if (penaltyDelType === 'bat') {
         runsConceded = runsOffBat;
       } else {

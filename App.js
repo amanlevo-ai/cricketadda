@@ -16589,25 +16589,49 @@ function CricketAddaMain() {
     let noBalls = 0;
     let byes = 0;
     let legByes = 0;
+    let penalty = 0;
 
     innDeliveries.forEach(d => {
       const extraType = d.extraType;
-      const added = Number(d.addedRuns) || 0;
+      const added = Number(d.addedRuns !== undefined ? d.addedRuns : (d.runs || 0)) || 0;
       if (extraType === 'wide') {
         wides += added;
       } else if (extraType === 'noBall') {
-        noBalls += 1;
-        if (d.nbRunType === 'bye') byes += Math.max(0, added - 1);
-        else if (d.nbRunType === 'legBye') legByes += Math.max(0, added - 1);
+        const nbPen = Number(d.extraPenalty || 1);
+        noBalls += nbPen;
+        if (d.nbRunType === 'bye') byes += Math.max(0, added - nbPen);
+        else if (d.nbRunType === 'legBye') legByes += Math.max(0, added - nbPen);
       } else if (extraType === 'bye') {
         byes += added;
       } else if (extraType === 'legBye') {
         legByes += added;
+      } else if (extraType === 'penalty') {
+        const pDelType = d.penaltyDeliveryType || d.penaltyRunType || 'none';
+        const rawPen = Number(d.extraPenalty || d.penaltyRuns || 0);
+        const runsOffBatForPen = pDelType === 'bat'
+          ? Number(d.runsOffBat !== undefined ? d.runsOffBat : (d.penaltyCompletedRuns || d.batterRuns || 0))
+          : 0;
+        const wideRuns = pDelType === 'wide'
+          ? Number(d.wideRuns !== undefined ? d.wideRuns : Math.max(0, added - (rawPen > 0 ? rawPen : 5)))
+          : 0;
+        const byeRuns = pDelType === 'bye'
+          ? Number(d.byeRuns !== undefined ? d.byeRuns : Math.max(0, added - (rawPen > 0 ? rawPen : 5)))
+          : 0;
+        const legByeRuns = pDelType === 'legBye'
+          ? Number(d.legByeRuns !== undefined ? d.legByeRuns : Math.max(0, added - (rawPen > 0 ? rawPen : 5)))
+          : 0;
+        const penAmt = rawPen > 0
+          ? rawPen
+          : Math.max(0, added - runsOffBatForPen - wideRuns - byeRuns - legByeRuns);
+        penalty += penAmt;
+        if (wideRuns > 0) wides += wideRuns;
+        if (byeRuns > 0) byes += byeRuns;
+        if (legByeRuns > 0) legByes += legByeRuns;
       }
     });
 
-    const total = wides + noBalls + byes + legByes;
-    return `${total} (b ${byes}, lb ${legByes}, w ${wides}, nb ${noBalls})`;
+    const total = wides + noBalls + byes + legByes + penalty;
+    return `${total} (b ${byes}, lb ${legByes}, w ${wides}, nb ${noBalls}${penalty > 0 ? `, pen ${penalty}` : ''})`;
   };
 
   const calculateFOWFromHistory = (history, inningNum, fallbackFow, currentWickets = 0, currentRuns = 0, currentOvers = '0.0', battingList = []) => {
@@ -17199,7 +17223,10 @@ function CricketAddaMain() {
     const inn1Bowling = (inn1ScorecardData?.bowling || []);
     const inn2Batting = (inn2ScorecardData?.batting || []);
     const inn2Bowling = (inn2ScorecardData?.bowling || []);
-    const battingList = scorecardInning === 1 ? inn1Batting : inn2Batting;
+    const rawBattingList = scorecardInning === 1 ? inn1Batting : inn2Batting;
+    const battingList = rawBattingList.filter(
+      b => b.isNotOut || (b.dismissal && b.dismissal !== 'yet to bat') || Number(b.balls || 0) > 0 || Number(b.runs || 0) > 0
+    );
     const bowlingList = scorecardInning === 1 ? inn1Bowling : inn2Bowling;
 
     // Resolve team logos, flags, and names for current displayed inning
@@ -17252,6 +17279,7 @@ function CricketAddaMain() {
       if (ex.noBall || ex.nb) parts.push(`Nb ${ex.noBall || ex.nb}`);
       if (ex.bye || ex.b) parts.push(`B ${ex.bye || ex.b}`);
       if (ex.legBye || ex.lb) parts.push(`Lb ${ex.legBye || ex.lb}`);
+      if (ex.penalty || ex.pen) parts.push(`Pen ${ex.penalty || ex.pen}`);
       extrasDetailStr = parts.join(', ');
     }
     if (!extrasDetailStr) extrasDetailStr = 'Wd 0';
@@ -17302,9 +17330,20 @@ function CricketAddaMain() {
       (battingList || []).map(b => String(typeof b === 'object' ? b.name : b || '').toLowerCase().trim())
     );
 
-    const yetToBatList = (currentBattingSquad || [])
+    const squadNamesList = (currentBattingSquad || [])
       .map(p => String(typeof p === 'object' ? p.name : p || '').trim())
-      .filter(pName => pName && !battedPlayerNames.has(pName.toLowerCase()));
+      .filter(Boolean);
+    const unusedRawBatters = (rawBattingList || [])
+      .map(b => String(b?.name || '').trim())
+      .filter(Boolean);
+    const seenYetSet = new Set();
+    const yetToBatList = [...squadNamesList, ...unusedRawBatters]
+      .filter(pName => {
+        const lower = pName.toLowerCase();
+        if (battedPlayerNames.has(lower) || seenYetSet.has(lower)) return false;
+        seenYetSet.add(lower);
+        return true;
+      });
 
     return (
       <View style={{ gap: 8 }}>
