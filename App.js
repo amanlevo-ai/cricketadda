@@ -12637,7 +12637,14 @@ function CricketAddaMain() {
     penaltyDeliveryType = null,
     penaltyCompletedRuns = 0,
     extraPenalty = 0,
+    isDropCatch = false,
+    dropFielder = null,
+    dropPosition = null,
   }) => {
+    if (isDropCatch && dropFielder) {
+      const totalR = totalRuns !== null ? Number(totalRuns) : Number(runs || 0);
+      return `DROPPED CATCH! ${dropFielder} puts down a catch from ${striker || 'Batter'}${dropPosition ? ` at ${dropPosition}` : ''}! ${totalR} run${totalR === 1 ? '' : 's'} scored.`;
+    }
     const shotArea = shotSector ? (typeof shotSector === 'string' ? shotSector : (shotSector.name || shotSector.title || shotSector.label || shotSector.id || '')) : '';
     const ot = Number(overthrowRuns) || 0;
 
@@ -12764,7 +12771,8 @@ function CricketAddaMain() {
     isLegalOverride = null,
     penaltyDeliveryType = null,
     penaltyCompletedRuns = 0,
-    ballSymbolOverride = null
+    ballSymbolOverride = null,
+    dropCatchMeta = null
   ) => {
     const isLegal = isLegalOverride !== null
       ? Boolean(isLegalOverride)
@@ -12830,6 +12838,9 @@ function CricketAddaMain() {
       penaltyDeliveryType,
       penaltyCompletedRuns,
       extraPenalty: extraType === 'penalty' ? (Number(extraPenalty) || Number(runs) || 5) : extraPenalty,
+      isDropCatch: Boolean(dropCatchMeta),
+      dropFielder: dropCatchMeta?.fielder || null,
+      dropPosition: dropCatchMeta?.position || null,
     });
 
     const newBallEntry = {
@@ -12842,7 +12853,7 @@ function CricketAddaMain() {
       badgeType,
       extraType: extraType || 'none',
       runs: totalDeliveryRuns,
-      shotArea: shotAreaName,
+      shotArea: dropCatchMeta?.position || shotAreaName,
       text,
       timestamp: 'Just now',
     };
@@ -12881,7 +12892,8 @@ function CricketAddaMain() {
     runsOffBatParam = 0,
     awardTeamParam = 'batting',
     isLegalDeliveryParam = null,
-    penaltyDeliveryTypeParam = 'none'
+    penaltyDeliveryTypeParam = 'none',
+    dropCatchMeta = null
   ) => {
     try {
       // 0. Check if current innings or match is already completed
@@ -13113,6 +13125,14 @@ function CricketAddaMain() {
       team: battingTeamName,
       scoredBy: activeScorer.name || 'Official Scorer',
       timestamp: Date.now(),
+      ...(dropCatchMeta ? {
+        isDropCatch: true,
+        dropFielder: dropCatchMeta.fielder,
+        dropPosition: dropCatchMeta.position,
+        dropDifficulty: dropCatchMeta.difficulty,
+        dropRuns: dropCatchMeta.runs ?? runs,
+        dropEventId: dropCatchMeta.eventId,
+      } : {}),
       // Snapshot fields for instant backward-compat undo
       liveRuns: reconciledScore.runs,
       liveWickets: reconciledScore.wickets,
@@ -13360,7 +13380,8 @@ function CricketAddaMain() {
       isLegalDelivery,
       penaltyDeliveryTypeParam || 'none',
       Number(runsOffBatParam) || 0,
-      ballSymbol
+      ballSymbol,
+      dropCatchMeta
     );
     const updatedCommentaryList = [...newCommEntries, ...liveCommentaryList];
     setLiveCommentaryList(updatedCommentaryList);
@@ -13501,6 +13522,7 @@ function CricketAddaMain() {
           lastOverBowler: isOverEnd ? bowler : cur.lastOverBowler,
           previousBowler: isOverEnd ? bowler : cur.previousBowler,
           scoringHistory: nextHistory,
+          ...(dropCatchMeta?.dropEvent ? { matchDroppedCatches: [dropCatchMeta.dropEvent, ...(cur.matchDroppedCatches || [])] } : {}),
           liveBatters: updatedLiveBatters,
           liveBowlerStats: updatedLiveBowlers,
           firstInningsSummary: inn1Summary || cur.firstInningsSummary || firstInningsSummary,
@@ -13648,6 +13670,14 @@ function CricketAddaMain() {
         actionTime: nowMs,
         matchVersion: localMatchVersionRef.current,
         timestamp: nowMs,
+        ...(dropCatchMeta ? {
+          isDropCatch: true,
+          dropFielder: dropCatchMeta.fielder,
+          dropPosition: dropCatchMeta.position,
+          dropDifficulty: dropCatchMeta.difficulty,
+          dropRuns: dropCatchMeta.runs ?? runs,
+          dropEventId: dropCatchMeta.eventId,
+        } : {}),
       };
 
       recordBallDeliveryAtomic(activeMatchId, deliveryPayload).then(res => {
@@ -15588,18 +15618,41 @@ function CricketAddaMain() {
 
   // Confirm Dropped Catch Event & Save into Database
   const confirmDropCatch = () => {
+    if (isFirstInningsFinished) {
+      setDropCatchModalVisible(false);
+      setInningsBreakModalVisible(true);
+      return;
+    }
+    if (isSecondInningsFinished) {
+      setDropCatchModalVisible(false);
+      setMatchCompletedModalVisible(true);
+      return;
+    }
+    if (needsNewBowler) {
+      const eligible = activeOppBowlers.filter(b => b !== bowler);
+      if (eligible.length > 0) {
+        setNextBowler(eligible[0]);
+      }
+      setDropCatchModalVisible(false);
+      setChangeBowlerModalVisible(true);
+      showAppToast('Over completed. Please select next bowler 🔴', '🔴', 'warning');
+      return;
+    }
+
     const finalFielder = customFielderInput.trim() || dropFielder;
     const currentOverFormatted = `${Math.floor(liveBalls / 6)}.${(liveBalls % 6) + 1} ov`;
+    const runsOnDrop = Number(dropRuns) || 0;
 
     const newDropEvent = {
       id: `dc_${Date.now()}`,
-      match: currentMatchData?.title || 'IND vs AUS (Live Final)',
+      match: currentMatchData?.title || 'Live Match',
+      innings: currentInnings,
       overStr: currentOverFormatted,
       over: currentOverFormatted,
       fielder: finalFielder,
       position: dropPosition,
       batter: striker,
-      runs: dropRuns,
+      runs: runsOnDrop,
       difficulty: dropDifficulty,
       date: 'Live Today',
     };
@@ -15627,7 +15680,7 @@ function CricketAddaMain() {
       const totalChances = catches + newDropped;
       const efficiency = ((catches / Math.max(1, totalChances)) * 100).toFixed(1) + '%';
       const dropRate = ((newDropped / Math.max(1, totalChances)) * 100).toFixed(1) + '%';
-      const runsConceded = (existing.runsConcededOnDrops || 0) + dropRuns;
+      const runsConceded = (existing.runsConcededOnDrops || 0) + runsOnDrop;
 
       const updatedRecord = {
         ...existing,
@@ -15646,172 +15699,34 @@ function CricketAddaMain() {
       };
     });
 
-    const ballSymbol = String(dropRuns);
-
-    // Save drop catch snapshot to undo history
-    const dropSnapshot = {
-      id: `act_drop_${Date.now()}`,
-      liveRuns,
-      liveWickets,
-      liveBalls,
-      liveThisOver: [...liveThisOver],
-      liveBatters: JSON.parse(JSON.stringify(liveBatters)),
-      liveBowlerStats: JSON.parse(JSON.stringify(liveBowlerStats)),
-      striker,
-      nonStriker,
-      bowler,
-      addedRuns: dropRuns,
-      isLegalDelivery: true,
-      ballSymbol,
-      isDropCatch: true,
-      dropFielder: finalFielder,
-      dropRuns: dropRuns,
-      dropEventId: newDropEvent.id,
-      liveCommentaryList: [...liveCommentaryList],
-    };
-    const nextHistory = [...(scoringHistory || []), dropSnapshot];
-
-    const matchMeta = {
-      currentInnings,
-      totalOvers: maxOvers,
-      team1Name: currentInnings === 1 ? battingTeamName : bowlingTeamName,
-      team2Name: currentInnings === 1 ? bowlingTeamName : battingTeamName,
-      team1Flag: currentInnings === 1 ? battingTeamFlag : bowlingTeamFlag,
-      team2Flag: currentInnings === 1 ? bowlingTeamFlag : battingTeamFlag,
-      team1Squad: match?.team1Squad || currentMatchData?.team1Squad || currentMatchData?.innings1?.batting || activeBattingSquad || [],
-      team2Squad: match?.team2Squad || currentMatchData?.team2Squad || currentMatchData?.innings2?.batting || activeOppBowlers || [],
-      openingStriker: currentInnings === 1 ? (match?.innings1OpeningStriker || striker) : (match?.innings2OpeningStriker || striker),
-      openingNonStriker: currentInnings === 1 ? (match?.innings1OpeningNonStriker || nonStriker) : (match?.innings2OpeningNonStriker || nonStriker),
-      openingBowler: bowler,
-      swapBattersOnOverEnd,
-    };
-    const derivedMatch = deriveMatchStateFromDeliveries(nextHistory, matchMeta);
-    const derivedActive = derivedMatch.activeScore;
-
-    setScoringHistory(nextHistory);
-    setLiveRuns(derivedActive.runs);
-    setLiveBalls(derivedActive.balls);
-    setLiveWickets(derivedActive.wickets);
-    setLiveThisOver(derivedActive.thisOver);
-    setLiveBatters(derivedActive.liveBatters);
-    setLiveBowlerStats(derivedActive.liveBowlerStats);
-
-    const nextThisOver = derivedActive.thisOver;
-    const nextRuns = derivedActive.runs;
-    const nextBalls = derivedActive.balls;
-    const updatedLiveBatters = derivedActive.liveBatters;
-    const updatedLiveBowlers = derivedActive.liveBowlerStats;
-
-    // Strike rotation on odd runs, and swap on over completion
-    const isOverEnd = derivedActive.balls > 0 && derivedActive.balls % 6 === 0;
-    const isOddRuns = dropRuns % 2 === 1;
-    let nextStriker = striker;
-    let nextNonStriker = nonStriker;
-    if (isOddRuns && !isOverEnd) {
-      nextStriker = nonStriker;
-      nextNonStriker = striker;
-    } else if (!isOddRuns && isOverEnd) {
-      nextStriker = nonStriker;
-      nextNonStriker = striker;
-    }
-    setMatch(prev => ({
-      ...prev,
-      currentStriker: nextStriker,
-      currentNonStriker: nextNonStriker,
-    }));
-
-    // Generate real-time text commentary for dropped catch
-    const dropCommEntry = {
-      id: `comm_drop_${Date.now()}`,
-      overs: derivedActive.oversStr,
-      bowler,
-      batter: striker,
-      ballSymbol,
-      badgeType: dropRuns >= 4 ? 'four' : dropRuns > 0 ? 'run' : 'dot',
-      runs: dropRuns,
-      shotArea: dropPosition,
-      text: `DROPPED CATCH! ${finalFielder} puts down a catch from ${striker} at ${dropPosition}! Batters complete ${dropRuns} run${dropRuns > 1 ? 's' : ''}.`,
-      timestamp: 'Just now',
-    };
-    const updatedCommList = [dropCommEntry, ...liveCommentaryList];
-    setLiveCommentaryList(updatedCommList);
-
-    // Persist to matchesDb
-    const oversFormatted = derivedActive.oversStr;
-    setMatchesDb(prev => {
-      const cur = prev[activeMatchId] || {};
-      const updatedMatch = {
-        ...cur,
-        liveRuns: nextRuns,
-        liveWickets,
-        liveBalls: nextBalls,
-        liveOvers: oversFormatted,
-        liveThisOver: nextThisOver,
-        innings1: {
-          ...(cur.innings1 || {}),
-          runs: derivedMatch.innings1.runs,
-          wickets: derivedMatch.innings1.wickets,
-          overs: derivedMatch.innings1.oversStr,
-          balls: derivedMatch.innings1.balls,
-          batting: derivedMatch.innings1.batting,
-          bowling: derivedMatch.innings1.bowling,
-          extras: derivedMatch.innings1.extras,
-          fallOfWickets: derivedMatch.innings1.fallOfWickets,
-        },
-        innings2: {
-          ...(cur.innings2 || {}),
-          runs: derivedMatch.innings2.runs,
-          wickets: derivedMatch.innings2.wickets,
-          overs: derivedMatch.innings2.oversStr,
-          balls: derivedMatch.innings2.balls,
-          batting: derivedMatch.innings2.batting,
-          bowling: derivedMatch.innings2.bowling,
-          extras: derivedMatch.innings2.extras,
-          fallOfWickets: derivedMatch.innings2.fallOfWickets,
-        },
-        liveState: {
-          currentInnings,
-          liveRuns: nextRuns,
-          liveWickets,
-          liveBalls: nextBalls,
-          liveThisOver: nextThisOver,
-          liveBatters: updatedLiveBatters,
-          liveBowlerStats: updatedLiveBowlers,
-          currentStriker: nextStriker,
-          currentNonStriker: nextNonStriker,
-          currentBowler: bowler,
-          scoringHistory: nextHistory,
-          liveCommentaryList: updatedCommList,
-        },
-        lastUpdatedAt: Date.now(),
-      };
-      const updatedDb = { ...prev, [activeMatchId]: updatedMatch };
-      AsyncStorage.setItem(STORAGE_KEYS.MATCHES_DB, JSON.stringify(updatedDb)).catch(() => {});
-      return updatedDb;
-    });
-
-    if (isOverEnd) {
-      setNeedsNewBowler(true);
-      const eligible = activeOppBowlers.filter(b => b.toLowerCase() !== bowler.toLowerCase());
-      if (eligible.length > 0) {
-        setNextBowler(eligible[0]);
+    // 3. Record delivery via unified recordBall pipeline (updates score, balls, This Over, batters, bowlers, innings/match end, Firebase atomic RTDB sync & spectators)
+    recordBall(
+      runsOnDrop,
+      'none',
+      0,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      0,
+      null,
+      null,
+      0,
+      'batting',
+      true,
+      'none',
+      {
+        fielder: finalFielder,
+        position: dropPosition,
+        difficulty: dropDifficulty,
+        eventId: newDropEvent.id,
+        batter: striker,
+        runs: runsOnDrop,
+        dropEvent: newDropEvent,
       }
-      setChangeBowlerModalVisible(true);
-    }
-
-    // Immediate Broadcast to Cloud & Spectators
-    broadcastMatchState({
-      liveRuns: nextRuns,
-      liveBalls: nextBalls,
-      liveOvers: oversFormatted,
-      liveThisOver: nextThisOver,
-      liveBatters: updatedLiveBatters,
-      liveBowlerStats: updatedLiveBowlers,
-      currentStriker: nextStriker,
-      currentNonStriker: nextNonStriker,
-      scoringHistory: nextHistory,
-      liveCommentaryList: updatedCommList,
-    });
+    );
 
     setDropCatchModalVisible(false);
     setCustomFielderInput('');
@@ -15821,7 +15736,7 @@ function CricketAddaMain() {
       fielder: finalFielder,
       batter: striker,
       position: dropPosition,
-      runs: dropRuns,
+      runs: runsOnDrop,
     });
 
     setTimeout(() => {
@@ -16023,6 +15938,9 @@ function CricketAddaMain() {
           penaltyDeliveryType: pDelType,
           penaltyCompletedRuns: compPenaltyRuns,
           extraPenalty: extraPen,
+          isDropCatch: Boolean(d.isDropCatch),
+          dropFielder: d.dropFielder || null,
+          dropPosition: d.dropPosition || null,
         });
 
         list.push({
