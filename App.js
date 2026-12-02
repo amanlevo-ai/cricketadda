@@ -9150,6 +9150,9 @@ function CricketAddaMain() {
   const [adminNoteText, setAdminNoteText] = useState('');
   const [adminNoteCategory, setAdminNoteCategory] = useState('Runs / Extras');
   const [isSendingAdminNote, setIsSendingAdminNote] = useState(false);
+  const [unlockRequestsSentMap, setUnlockRequestsSentMap] = useState({});
+  const [unlockCountdownNow, setUnlockCountdownNow] = useState(Date.now());
+  const lastAppliedUnlockAtRef = useRef(0);
 
   // App & Scorer Settings State
   const [settingsModalVisible, setSettingsModalVisible] = useState(false);
@@ -10168,11 +10171,30 @@ function CricketAddaMain() {
       return;
     }
 
-    if (isOfficialScorer) {
+    const isAdminUnlockPacket = Boolean(
+      d.isTempUnlocked &&
+      Number(d.unlockedAt || 0) > (lastAppliedUnlockAtRef.current || 0)
+    );
+
+    if (isOfficialScorer && !isAdminUnlockPacket) {
       const localTime = Number(lastLocalActionTimeRef.current || 0);
       if (localTime > 0 && (Date.now() - localTime < 5000)) {
         return;
       }
+    }
+
+    if (isAdminUnlockPacket) {
+      lastAppliedUnlockAtRef.current = Number(d.unlockedAt || Date.now());
+      const minsOpen = Math.max(1, Math.ceil((Number(d.tempUnlockUntil || 0) - Date.now()) / 60000));
+      setUnlockCountdownNow(Date.now());
+      setUnlockRequestsSentMap(prev => {
+        if (!d.activeMatchId && !activeMatchId) return prev;
+        const copy = { ...prev };
+        if (d.activeMatchId) delete copy[d.activeMatchId];
+        if (activeMatchId) delete copy[activeMatchId];
+        return copy;
+      });
+      showAppToast(`🔓 Admin unlocked match for ${minsOpen} min! You can now edit & re-end match.`, '🔓', 'success');
     }
 
     const incomingTime = Number(d.lastSyncedAt || d.lastUpdatedAt || 0);
@@ -10203,6 +10225,7 @@ function CricketAddaMain() {
       setScoringHistory([]);
     } else if (
       !d.isUndoAction &&
+      !isAdminUnlockPacket &&
       incomingInnings === lastAppliedRemoteSyncRef.current.innings
     ) {
       if (incomingTime > 0 && lastAppliedRemoteSyncRef.current.timestamp > 0 && incomingTime < lastAppliedRemoteSyncRef.current.timestamp) {
@@ -10293,6 +10316,14 @@ function CricketAddaMain() {
       logoA: resolvedLogoA || prev.logoA || '',
       logoB: resolvedLogoB || prev.logoB || '',
       status: d.status || (d.match && d.match.status) || prev.status || 'live',
+      isLocked: d.isLocked !== undefined ? Boolean(d.isLocked) : (d.match?.isLocked !== undefined ? Boolean(d.match.isLocked) : prev.isLocked),
+      isFinalized: d.isFinalized !== undefined ? Boolean(d.isFinalized) : (d.match?.isFinalized !== undefined ? Boolean(d.match.isFinalized) : prev.isFinalized),
+      isTempUnlocked: d.isTempUnlocked !== undefined ? Boolean(d.isTempUnlocked) : (d.match?.isTempUnlocked !== undefined ? Boolean(d.match.isTempUnlocked) : prev.isTempUnlocked),
+      tempUnlockUntil: d.tempUnlockUntil !== undefined ? d.tempUnlockUntil : (d.match?.tempUnlockUntil !== undefined ? d.match.tempUnlockUntil : prev.tempUnlockUntil),
+      unlockedAt: d.unlockedAt !== undefined ? d.unlockedAt : (d.match?.unlockedAt !== undefined ? d.match.unlockedAt : prev.unlockedAt),
+      unlockReason: d.unlockReason !== undefined ? d.unlockReason : (d.match?.unlockReason !== undefined ? d.match.unlockReason : prev.unlockReason),
+      isPendingEndMatch: d.isPendingEndMatch !== undefined ? Boolean(d.isPendingEndMatch) : (d.match?.isPendingEndMatch !== undefined ? Boolean(d.match.isPendingEndMatch) : prev.isPendingEndMatch),
+      pendingResult: d.pendingResult !== undefined ? d.pendingResult : (d.match?.pendingResult !== undefined ? d.match.pendingResult : prev.pendingResult),
       auditMode: d.auditMode !== undefined ? d.auditMode : (d.match?.auditMode ?? prev.auditMode),
       isPausedForAudit: d.isPausedForAudit !== undefined ? d.isPausedForAudit : (d.match?.isPausedForAudit ?? prev.isPausedForAudit),
       currentStriker: d.currentStriker || d.match?.currentStriker || prev.currentStriker || '',
@@ -10370,6 +10401,14 @@ function CricketAddaMain() {
           currentNonStriker: d.currentNonStriker || existingMatch.currentNonStriker,
           currentBowler: d.currentBowler || existingMatch.currentBowler,
           status: d.status || (d.match && d.match.status) || existingMatch.status || 'live',
+          isLocked: d.isLocked !== undefined ? Boolean(d.isLocked) : (d.match?.isLocked !== undefined ? Boolean(d.match.isLocked) : existingMatch.isLocked),
+          isFinalized: d.isFinalized !== undefined ? Boolean(d.isFinalized) : (d.match?.isFinalized !== undefined ? Boolean(d.match.isFinalized) : existingMatch.isFinalized),
+          isTempUnlocked: d.isTempUnlocked !== undefined ? Boolean(d.isTempUnlocked) : (d.match?.isTempUnlocked !== undefined ? Boolean(d.match.isTempUnlocked) : existingMatch.isTempUnlocked),
+          tempUnlockUntil: d.tempUnlockUntil !== undefined ? d.tempUnlockUntil : (d.match?.tempUnlockUntil !== undefined ? d.match.tempUnlockUntil : existingMatch.tempUnlockUntil),
+          unlockedAt: d.unlockedAt !== undefined ? d.unlockedAt : (d.match?.unlockedAt !== undefined ? d.match.unlockedAt : existingMatch.unlockedAt),
+          unlockReason: d.unlockReason !== undefined ? d.unlockReason : (d.match?.unlockReason !== undefined ? d.match.unlockReason : existingMatch.unlockReason),
+          isPendingEndMatch: d.isPendingEndMatch !== undefined ? Boolean(d.isPendingEndMatch) : (d.match?.isPendingEndMatch !== undefined ? Boolean(d.match.isPendingEndMatch) : existingMatch.isPendingEndMatch),
+          pendingResult: d.pendingResult !== undefined ? d.pendingResult : (d.match?.pendingResult !== undefined ? d.match.pendingResult : existingMatch.pendingResult),
           innings1: {
             ...(existingMatch.innings1 || {}),
             ...(d.innings1 || {}),
@@ -10937,7 +10976,12 @@ function CricketAddaMain() {
         return;
       }
 
-      if (isOfficialScorer) {
+      const isIncomingUnlock = Boolean(
+        cloudData.isTempUnlocked &&
+        Number(cloudData.unlockedAt || 0) > (lastAppliedUnlockAtRef.current || 0)
+      );
+
+      if (isOfficialScorer && !isIncomingUnlock) {
         // Authoritative Scorer Guard: If the scorer performed a local action recently (scoring or undo),
         // completely ignore in-flight cloud echoes for 5 seconds so local state never reverts or flickers!
         if (localTime > 0 && (Date.now() - localTime < 5000)) {
@@ -11143,7 +11187,30 @@ function CricketAddaMain() {
     liveWickets >= maxWicketsForSquad
   );
   const isCurrentInningsOver = isFirstInningsFinished || isSecondInningsFinished;
-  const isMatchOfficiallyEnded = Boolean(
+  const activeTempUnlockUntil = Number(currentMatchData?.tempUnlockUntil || match?.tempUnlockUntil || 0);
+  const isTempUnlockFlag = Boolean(currentMatchData?.isTempUnlocked || match?.isTempUnlocked);
+  const isTempUnlockExpired = Boolean(isTempUnlockFlag && activeTempUnlockUntil > 0 && unlockCountdownNow > activeTempUnlockUntil);
+  const isTempUnlockActive = Boolean(
+    isTempUnlockFlag &&
+    activeTempUnlockUntil > 0 &&
+    unlockCountdownNow <= activeTempUnlockUntil &&
+    currentMatchData?.isLocked !== true &&
+    match?.isLocked !== true
+  );
+  const tempUnlockMinutesLeft = isTempUnlockActive
+    ? Math.max(1, Math.ceil((activeTempUnlockUntil - unlockCountdownNow) / 60000))
+    : 0;
+
+  useEffect(() => {
+    if (!isTempUnlockActive) return;
+    const iv = setInterval(() => {
+      setUnlockCountdownNow(Date.now());
+    }, 15000);
+    return () => clearInterval(iv);
+  }, [isTempUnlockActive]);
+
+  const isMatchOfficiallyEnded = !isTempUnlockActive && Boolean(
+    isTempUnlockExpired ||
     isMatchCompleted(currentMatchData) ||
     currentMatchData?.isLocked ||
     currentMatchData?.isFinalized ||
@@ -14908,6 +14975,8 @@ function CricketAddaMain() {
       status: 'completed',
       isLocked: true,
       isFinalized: true,
+      isTempUnlocked: false,
+      tempUnlockUntil: null,
       isPendingEndMatch: false,
       pendingResult: '',
       finalizedAt,
@@ -14948,6 +15017,8 @@ function CricketAddaMain() {
       status: 'completed',
       isLocked: true,
       isFinalized: true,
+      isTempUnlocked: false,
+      tempUnlockUntil: null,
       isPendingEndMatch: false,
       pendingResult: '',
       finalizedAt,
@@ -15380,9 +15451,11 @@ function CricketAddaMain() {
       const overStr = `${Math.floor(liveBalls / 6)}.${liveBalls % 6}`;
       const matchTitle = curMatch.title || `${curMatch.teamA || battingTeamName || 'Team A'} vs ${curMatch.teamB || bowlingTeamName || 'Team B'}`;
       const payload = {
+        type: (isMatchOfficiallyEnded || adminNoteCategory === 'Unlock Match Request') ? 'unlock_request' : 'correction_note',
         matchId: activeMatchId,
         matchTitle,
         scorerName: activeScorer?.name || userProfile?.name || authName || 'Official Scorer',
+        scorerId: userProfile?.id || '',
         scorerPhone: userProfile?.phone || authPhone || '',
         category: adminNoteCategory,
         description: `[${adminNoteCategory}] (Over ${overStr}, Score ${liveRuns}/${liveWickets}): ${adminNoteText.trim()}`,
@@ -15399,7 +15472,19 @@ function CricketAddaMain() {
       setAdminNoteText('');
 
       if (success) {
-        showAppToast('✅ Correction request sent to Tournament Admin!', '✅', 'success');
+        if (payload.type === 'unlock_request' && activeMatchId) {
+          setUnlockRequestsSentMap(prev => ({
+            ...prev,
+            [activeMatchId]: { timestamp: Date.now(), reason: payload.description },
+          }));
+        }
+        showAppToast(
+          payload.type === 'unlock_request'
+            ? '🔓 Unlock request sent to Admin! You will be notified when unlocked.'
+            : '✅ Correction request sent to Tournament Admin!',
+          payload.type === 'unlock_request' ? '🔓' : '✅',
+          'success'
+        );
       } else {
         showAppToast('Offline / Notice: Unable to reach cloud database ⚠️', '⚠️', 'warning');
       }
@@ -25936,6 +26021,25 @@ function CricketAddaMain() {
                   </View>
 
                   <View style={{ gap: 8, marginTop: 8 }}>
+                    {isOfficialScorer && isTempUnlockActive && (
+                      <View style={{
+                        backgroundColor: 'rgba(245, 158, 11, 0.16)',
+                        borderColor: '#f59e0b',
+                        borderWidth: 1.2,
+                        paddingVertical: 9,
+                        paddingHorizontal: 12,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                      }}>
+                        <Text style={{ color: '#fcd34d', fontSize: 12, fontWeight: '900', textAlign: 'center' }}>
+                          🔓 ADMIN UNLOCKED ({tempUnlockMinutesLeft}m left) • Correction Mode Active
+                        </Text>
+                        <Text style={{ color: '#fde68a', fontSize: 10.5, fontWeight: '600', textAlign: 'center', marginTop: 2 }}>
+                          You can Undo or make corrections now, then tap End Match to re-lock.
+                        </Text>
+                      </View>
+                    )}
+
                     {isOfficialScorer && !isMatchOfficiallyEnded && (
                       <>
                         <TouchableOpacity
@@ -25978,19 +26082,45 @@ function CricketAddaMain() {
                     )}
 
                     {isMatchOfficiallyEnded && (
-                      <View style={{
-                        backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                        borderColor: '#10b981',
-                        borderWidth: 1,
-                        paddingVertical: 10,
-                        paddingHorizontal: 12,
-                        borderRadius: 10,
-                        alignItems: 'center',
-                      }}>
-                        <Text style={{ color: '#6ee7b7', fontSize: 12, fontWeight: '800', textAlign: 'center' }}>
-                          🔒 Match Ended & Locked — No Undo or Changes Allowed
-                        </Text>
-                      </View>
+                      <>
+                        <View style={{
+                          backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                          borderColor: '#10b981',
+                          borderWidth: 1,
+                          paddingVertical: 10,
+                          paddingHorizontal: 12,
+                          borderRadius: 10,
+                          alignItems: 'center',
+                        }}>
+                          <Text style={{ color: '#6ee7b7', fontSize: 12, fontWeight: '800', textAlign: 'center' }}>
+                            🔒 Match Ended & Locked — No Undo or Changes Allowed
+                          </Text>
+                        </View>
+
+                        {isOfficialScorer && (
+                          <TouchableOpacity
+                            style={{
+                              backgroundColor: unlockRequestsSentMap[activeMatchId] ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.2)',
+                              borderColor: '#f59e0b',
+                              borderWidth: 1.2,
+                              paddingVertical: 12,
+                              borderRadius: 10,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                            onPress={() => {
+                              setAdminNoteCategory('Unlock Match Request');
+                              setAdminNoteModalVisible(true);
+                            }}
+                          >
+                            <Text style={{ color: '#fcd34d', fontSize: 13.5, fontWeight: '900' }}>
+                              {unlockRequestsSentMap[activeMatchId]
+                                ? '⏳ Unlock Request Sent • Send Update to Admin'
+                                : '🔓 Request Unlock from Admin'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </>
                     )}
 
                     <TouchableOpacity
@@ -28029,7 +28159,23 @@ function CricketAddaMain() {
                         {isScorecardMatchCompleted ? `MATCH RESULT • ${headerOverLabel} OV` : `LIVE MATCH • ${headerOverLabel} OV`}
                       </Text>
 
-                      {isScorecardMatchCompleted ? (
+                      {isTempUnlockActive ? (
+                        <View style={{
+                          backgroundColor: 'rgba(245, 158, 11, 0.2)',
+                          borderColor: '#f59e0b',
+                          borderWidth: 1,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          paddingHorizontal: 7,
+                          paddingVertical: 2,
+                          borderRadius: 5,
+                        }}>
+                          <Text style={{ color: '#fcd34d', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.5 }}>
+                            🔓 UNLOCKED ({tempUnlockMinutesLeft}m)
+                          </Text>
+                        </View>
+                      ) : isScorecardMatchCompleted ? (
                         <View style={{
                           backgroundColor: 'rgba(16, 185, 129, 0.18)',
                           borderColor: '#10b981',
@@ -28193,6 +28339,7 @@ function CricketAddaMain() {
 
                   {/* COMPLETED RESULT STRIP vs LIVE CRR/RRR/TARGET STRIP */}
                   {isScorecardMatchCompleted ? (
+                    <>
                     <View style={{
                       backgroundColor: currentTheme.isLight ? '#f0fdf4' : 'rgba(16, 185, 129, 0.14)',
                       borderColor: currentTheme.isLight ? '#86efac' : 'rgba(16, 185, 129, 0.45)',
@@ -28215,6 +28362,56 @@ function CricketAddaMain() {
                           : `🏆 ${formattedResultStr}`}
                       </Text>
                     </View>
+
+                    {isUserScorerForMatch(currentMatchData) && isTempUnlockActive && (
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        onPress={() => navigateTo('scorer', currentMatchData?.id || activeMatchId)}
+                        style={{
+                          backgroundColor: 'rgba(245, 158, 11, 0.16)',
+                          borderColor: '#f59e0b',
+                          borderWidth: 1.2,
+                          borderRadius: 9,
+                          paddingVertical: 7,
+                          paddingHorizontal: 10,
+                          marginTop: 5,
+                          marginBottom: 4,
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Text style={{ color: '#fcd34d', fontSize: 12, fontWeight: '900' }}>
+                          🔓 Admin Unlocked ({tempUnlockMinutesLeft}m left) • Open Correction / Undo →
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {isUserScorerForMatch(currentMatchData) && !isTempUnlockActive && (isMatchOfficiallyEnded || isScorecardMatchCompleted) && (
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        onPress={() => {
+                          setAdminNoteCategory('Unlock Match Request');
+                          setAdminNoteModalVisible(true);
+                        }}
+                        style={{
+                          backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                          borderColor: '#f59e0b',
+                          borderWidth: 1,
+                          borderRadius: 9,
+                          paddingVertical: 6.5,
+                          paddingHorizontal: 10,
+                          marginTop: 5,
+                          marginBottom: 4,
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Text style={{ color: '#fbbf24', fontSize: 11.5, fontWeight: '800' }}>
+                          {unlockRequestsSentMap[currentMatchData?.id || activeMatchId]
+                            ? '⏳ Unlock Request Sent to Admin • Send Update'
+                            : '🔓 Request Admin Unlock (Post-Match Correction)'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    </>
                   ) : (
                     <>
                       {/* RATE & TARGET STRIP (LIVE ONLY) */}
@@ -33348,6 +33545,7 @@ function CricketAddaMain() {
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
                 {[
+                  'Unlock Match Request',
                   'Runs / Extras',
                   'Wrong Batsman on Strike',
                   'Wicket / Dismissal Fix',
@@ -33880,19 +34078,45 @@ function CricketAddaMain() {
 
             {/* Scorer-Specific Options */}
             {isOfficialScorer && isMatchOfficiallyEnded && (
-              <View style={{
-                paddingVertical: 11,
-                paddingHorizontal: 12,
-                borderRadius: 10,
-                backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                borderWidth: 1,
-                borderColor: '#10b981',
-                marginBottom: 4,
-                alignItems: 'center',
-              }}>
-                <Text style={{ color: '#6ee7b7', fontSize: 12, fontWeight: '800', textAlign: 'center' }}>
-                  🔒 Match Ended & Locked — No Undo or Changes Allowed
-                </Text>
+              <View style={{ gap: 8, marginBottom: 4 }}>
+                <View style={{
+                  paddingVertical: 11,
+                  paddingHorizontal: 12,
+                  borderRadius: 10,
+                  backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                  borderWidth: 1,
+                  borderColor: '#10b981',
+                  alignItems: 'center',
+                }}>
+                  <Text style={{ color: '#6ee7b7', fontSize: 12, fontWeight: '800', textAlign: 'center' }}>
+                    🔒 Match Ended & Locked — No Undo or Changes Allowed
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  onPress={() => {
+                    setScorerActionsModalVisible(false);
+                    setAdminNoteCategory('Unlock Match Request');
+                    setTimeout(() => setAdminNoteModalVisible(true), 60);
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    paddingVertical: 11,
+                    paddingHorizontal: 12,
+                    borderRadius: 10,
+                    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(245, 158, 11, 0.45)',
+                  }}
+                >
+                  <Text style={{ fontSize: 18 }}>🔓</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: '#fcd34d', fontSize: 13, fontWeight: '800' }}>Request Admin Unlock</Text>
+                    <Text style={{ color: '#fde68a', fontSize: 11 }}>Ask Tournament Admin for a timed correction unlock</Text>
+                  </View>
+                </TouchableOpacity>
               </View>
             )}
 
@@ -34938,6 +35162,23 @@ function CricketAddaMain() {
                   )}
 
                   {/* Action Buttons */}
+                  {isOfficialScorer && isTempUnlockActive && (
+                    <View style={{
+                      backgroundColor: 'rgba(245, 158, 11, 0.16)',
+                      borderColor: '#f59e0b',
+                      borderWidth: 1.2,
+                      paddingVertical: 8,
+                      paddingHorizontal: 10,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      marginBottom: 8,
+                    }}>
+                      <Text style={{ color: '#fcd34d', fontSize: 11.5, fontWeight: '900', textAlign: 'center' }}>
+                        🔓 ADMIN UNLOCKED ({tempUnlockMinutesLeft}m left) • Undo/Edit Allowed
+                      </Text>
+                    </View>
+                  )}
+
                   {isOfficialScorer && !isMatchOfficiallyEnded && (
                     <>
                       <TouchableOpacity
@@ -34982,20 +35223,48 @@ function CricketAddaMain() {
                   )}
 
                   {isMatchOfficiallyEnded && (
-                    <View style={{
-                      backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                      borderColor: '#10b981',
-                      borderWidth: 1,
-                      paddingVertical: 9,
-                      paddingHorizontal: 10,
-                      borderRadius: 10,
-                      alignItems: 'center',
-                      marginBottom: 8,
-                    }}>
-                      <Text style={{ color: '#6ee7b7', fontSize: 11.5, fontWeight: '800', textAlign: 'center' }}>
-                        🔒 Match Ended & Locked — No Undo or Changes Allowed
-                      </Text>
-                    </View>
+                    <>
+                      <View style={{
+                        backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                        borderColor: '#10b981',
+                        borderWidth: 1,
+                        paddingVertical: 9,
+                        paddingHorizontal: 10,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                        marginBottom: 8,
+                      }}>
+                        <Text style={{ color: '#6ee7b7', fontSize: 11.5, fontWeight: '800', textAlign: 'center' }}>
+                          🔒 Match Ended & Locked — No Undo or Changes Allowed
+                        </Text>
+                      </View>
+
+                      {isOfficialScorer && (
+                        <TouchableOpacity
+                          style={{
+                            backgroundColor: unlockRequestsSentMap[activeMatchId] ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.2)',
+                            borderColor: '#f59e0b',
+                            borderWidth: 1.2,
+                            paddingVertical: 11,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            marginBottom: 8,
+                          }}
+                          onPress={() => {
+                            setMatchCompletedModalVisible(false);
+                            setAdminNoteCategory('Unlock Match Request');
+                            setTimeout(() => setAdminNoteModalVisible(true), 60);
+                          }}
+                        >
+                          <Text style={{ color: '#fcd34d', fontSize: 13, fontWeight: '900' }}>
+                            {unlockRequestsSentMap[activeMatchId]
+                              ? '⏳ Unlock Request Sent • Send Update to Admin'
+                              : '🔓 Request Unlock from Admin'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </>
                   )}
 
                   <TouchableOpacity

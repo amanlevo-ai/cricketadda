@@ -534,14 +534,22 @@ export async function recordBallDeliveryAtomic(matchId, ballData) {
     const matchRef = ref(db, `matches/${id}`);
     const seqRef = ref(db, `matches/${id}/nextBallSeq`);
 
-    // Server-side lock check: Reject new deliveries once match is officially ended & locked
-    const [statusSnap, lockedSnap, finalizedSnap] = await Promise.all([
+    // Server-side lock check: Reject new deliveries once match is officially ended & locked (unless within valid Admin Temp Unlock window)
+    const [statusSnap, lockedSnap, finalizedSnap, tempUnlockedSnap, tempUntilSnap] = await Promise.all([
       get(ref(db, `matches/${id}/status`)),
       get(ref(db, `matches/${id}/isLocked`)),
       get(ref(db, `matches/${id}/isFinalized`)),
+      get(ref(db, `matches/${id}/isTempUnlocked`)),
+      get(ref(db, `matches/${id}/tempUnlockUntil`)),
     ]);
     const remoteStatus = statusSnap.val();
-    const isRemoteLocked = Boolean(
+    const isTempUnlocked = Boolean(tempUnlockedSnap.val() === true);
+    const tempUntil = Number(tempUntilSnap.val() || 0);
+    const isTempUnlockExpired = isTempUnlocked && tempUntil > 0 && Date.now() > tempUntil;
+    const isTempUnlockActive = isTempUnlocked && tempUntil > 0 && Date.now() <= tempUntil && lockedSnap.val() !== true;
+
+    const isRemoteLocked = !isTempUnlockActive && Boolean(
+      isTempUnlockExpired ||
       lockedSnap.val() === true ||
       finalizedSnap.val() === true ||
       remoteStatus === 'completed' ||
@@ -647,14 +655,22 @@ export async function undoLastBallDeliveryAtomic(matchId, senderClientId = '') {
     const matchRef = ref(db, `matches/${id}`);
     const ballsRef = ref(db, `matches/${id}/balls`);
 
-    // Server-side lock check: Reject undo once match is officially ended & locked
-    const [statusSnap, lockedSnap, finalizedSnap] = await Promise.all([
+    // Server-side lock check: Reject undo once match is officially ended & locked (unless within valid Admin Temp Unlock window)
+    const [statusSnap, lockedSnap, finalizedSnap, tempUnlockedSnap, tempUntilSnap] = await Promise.all([
       get(ref(db, `matches/${id}/status`)),
       get(ref(db, `matches/${id}/isLocked`)),
       get(ref(db, `matches/${id}/isFinalized`)),
+      get(ref(db, `matches/${id}/isTempUnlocked`)),
+      get(ref(db, `matches/${id}/tempUnlockUntil`)),
     ]);
     const remoteStatus = statusSnap.val();
-    const isRemoteLocked = Boolean(
+    const isTempUnlocked = Boolean(tempUnlockedSnap.val() === true);
+    const tempUntil = Number(tempUntilSnap.val() || 0);
+    const isTempUnlockExpired = isTempUnlocked && tempUntil > 0 && Date.now() > tempUntil;
+    const isTempUnlockActive = isTempUnlocked && tempUntil > 0 && Date.now() <= tempUntil && lockedSnap.val() !== true;
+
+    const isRemoteLocked = !isTempUnlockActive && Boolean(
+      isTempUnlockExpired ||
       lockedSnap.val() === true ||
       finalizedSnap.val() === true ||
       remoteStatus === 'completed' ||

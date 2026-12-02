@@ -1547,6 +1547,7 @@ function renderAuditControlCard(match) {
     scorerNotesBtnText.textContent = `Scorer Notes (${matchReqs.length})`;
   }
 
+  const isTempUnlocked = Boolean(match.isTempUnlocked && Number(match.tempUnlockUntil || 0) > Date.now() && !match.isLocked);
   if (isCompleted) {
     card.className = 'glass-panel rounded-xl border border-emerald-600/80 bg-emerald-950/20 p-4 transition-all duration-300 shadow-xl';
     if (badgeEl) {
@@ -1557,6 +1558,18 @@ function renderAuditControlCard(match) {
     if (descEl) descEl.textContent = 'Match concluded. Ground scoring has ceased. Review scorer notes from the 🔔 button, edit deliveries/scorecards below as requested, and click "Approve & Seal Final Scorecard".';
     if (iconWrap) {
       iconWrap.className = 'w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0';
+    }
+  } else if (isTempUnlocked) {
+    const minsLeft = Math.max(1, Math.ceil((Number(match.tempUnlockUntil) - Date.now()) / 60000));
+    card.className = 'glass-panel rounded-xl border border-amber-500/80 bg-amber-950/20 p-4 transition-all duration-300 shadow-xl';
+    if (badgeEl) {
+      badgeEl.className = 'px-2.5 py-0.5 rounded-full text-xs font-black uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40';
+      badgeEl.textContent = `🔓 Temp Unlocked (${minsLeft}m left)`;
+    }
+    if (syncStatusEl) syncStatusEl.textContent = `Reason: ${match.unlockReason || 'Scorer correction window open'}`;
+    if (descEl) descEl.textContent = `Admin granted temporary correction unlock (${minsLeft} min remaining). Scorer can edit/undo on mobile and re-seal via End Match.`;
+    if (iconWrap) {
+      iconWrap.className = 'w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center shrink-0';
     }
   } else {
     // Live match in progress
@@ -3980,7 +3993,10 @@ function renderScorerAlerts() {
     const matchTitle = req.matchTitle || match.title || `${match.teamA || 'Team A'} vs ${match.teamB || 'Team B'}`;
     const scorerName = req.scorerName || 'Official Scorer';
     const timeStr = formatTimeAgo(req.timestamp);
-    const ballNote = req.ballIndex !== undefined ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px] font-bold">Ball #${Number(req.ballIndex) + 1}</span>` : '';
+    const isUnlockReq = req.type === 'unlock_request';
+    const ballNote = req.ballIndex !== undefined
+      ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px] font-bold">Ball #${Number(req.ballIndex) + 1}</span>`
+      : (isUnlockReq ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold">🔓 UNLOCK</span>` : '');
 
     return `
       <div class="glass-panel p-3 rounded-xl border border-slate-700/80 bg-slate-900/90 space-y-2 hover:border-amber-500/50 transition">
@@ -3992,14 +4008,27 @@ function renderScorerAlerts() {
           ${ballNote}
         </div>
         <p class="text-xs text-amber-200 bg-amber-950/30 p-2.5 rounded-lg border border-amber-500/20 font-medium">
-          "${req.description || 'Scorer requested score review or ball adjustment'}"
+          "${req.description || 'Scorer requested score review or temporary unlock'}"
         </p>
-        <div class="flex items-center justify-between pt-1">
-          <button type="button" onclick="handleFixScorerRequest('${reqId}')" 
-                  class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold transition flex items-center gap-1.5 shadow-sm">
-            <i data-lucide="wrench" class="w-3.5 h-3.5"></i>
-            <span>Fix in Match Editor</span>
-          </button>
+        <div class="flex items-center flex-wrap gap-1.5 justify-between pt-1">
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="handleApproveTempUnlock('${reqId}', 30)" 
+                    class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition flex items-center gap-1 shadow-sm"
+                    title="Grant scorer 30-minute temporary unlock to edit & re-end match">
+              <i data-lucide="unlock" class="w-3.5 h-3.5"></i>
+              <span>Unlock 30m</span>
+            </button>
+            <button type="button" onclick="handleApproveTempUnlock('${reqId}', 15)" 
+                    class="px-2 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-[11px] font-bold transition"
+                    title="Grant scorer 15-minute temporary unlock">
+              15m
+            </button>
+            <button type="button" onclick="handleFixScorerRequest('${reqId}')" 
+                    class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold transition flex items-center gap-1 shadow-sm">
+              <i data-lucide="wrench" class="w-3.5 h-3.5"></i>
+              <span>Editor</span>
+            </button>
+          </div>
           <button type="button" onclick="quickResolveScorerRequest('${reqId}')" 
                   class="text-[11px] text-slate-400 hover:text-emerald-400 transition font-medium">
             Dismiss
@@ -4075,6 +4104,107 @@ async function resolveCurrentScorerRequest() {
     showToast('Scorer request marked as Resolved! ✅ Cloud updated.', 'success');
   } catch (err) {
     showToast('Failed to resolve request: ' + err.message, 'error');
+  }
+}
+
+async function approveAndSealScorecardFromUnlockRelock(matchId) {
+  if (!matchId) return;
+  try {
+    const now = Date.now();
+    await fetch(`${CONFIG.FIREBASE_URL}/matches/${matchId}.json`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        status: 'completed',
+        isLocked: true,
+        isFinalized: true,
+        isTempUnlocked: false,
+        tempUnlockUntil: null,
+        isPendingEndMatch: false,
+        finalizedAt: now,
+        lastUpdatedAt: now,
+        lastActionTimestamp: now,
+        lastSyncedAt: now,
+      }),
+    });
+    if (state.matchesDb && state.matchesDb[matchId]) {
+      Object.assign(state.matchesDb[matchId], {
+        status: 'completed',
+        isLocked: true,
+        isFinalized: true,
+        isTempUnlocked: false,
+        tempUnlockUntil: null,
+      });
+    }
+    if (typeof renderAll === 'function') renderAll();
+    showToast('🔒 Match re-locked and sealed!', 'success');
+  } catch (err) {
+    showToast('Error locking match: ' + err.message, 'error');
+  }
+}
+
+async function handleApproveTempUnlock(reqId, durationMinutes = 30) {
+  const req = state.scorerRequests ? state.scorerRequests[reqId] : null;
+  if (!req || !req.matchId) {
+    showToast('Invalid unlock request or missing Match ID.', 'error');
+    return;
+  }
+
+  const mins = Math.max(5, Number(durationMinutes) || 30);
+  const now = Date.now();
+  const unlockUntil = now + mins * 60 * 1000;
+  const matchId = req.matchId;
+
+  try {
+    const matchPatchPayload = {
+      status: 'live',
+      isLocked: false,
+      isFinalized: false,
+      isPendingEndMatch: true,
+      isTempUnlocked: true,
+      tempUnlockUntil: unlockUntil,
+      unlockedAt: now,
+      unlockedByAdmin: 'Admin',
+      unlockReason: req.description || 'Temporary unlock approved by Admin',
+      unlockRequestId: reqId,
+      lastUpdatedAt: now,
+      lastActionTimestamp: now,
+      lastSyncedAt: now,
+    };
+
+    const reqPatchPayload = {
+      status: 'resolved',
+      resolutionType: `temp_unlock_${mins}m`,
+      unlockedUntil: unlockUntil,
+      resolvedAt: now,
+      resolvedBy: `Admin (Temp Unlock ${mins}m)`,
+    };
+
+    await Promise.all([
+      fetch(`${CONFIG.FIREBASE_URL}/matches/${matchId}.json`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(matchPatchPayload),
+      }),
+      fetch(`${CONFIG.FIREBASE_URL}/score_change_requests/${reqId}.json`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reqPatchPayload),
+      }),
+    ]);
+
+    if (state.matchesDb && state.matchesDb[matchId]) {
+      Object.assign(state.matchesDb[matchId], matchPatchPayload);
+    }
+    if (state.scorerRequests && state.scorerRequests[reqId]) {
+      Object.assign(state.scorerRequests[reqId], reqPatchPayload);
+    }
+
+    renderScorerAlerts();
+    if (typeof renderAll === 'function') renderAll();
+    showToast(`🔓 Match unlocked for ${mins} minutes! Scorer can now edit & re-end match.`, 'success');
+  } catch (err) {
+    showToast('Failed to unlock match: ' + err.message, 'error');
   }
 }
 
