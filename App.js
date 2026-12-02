@@ -9159,7 +9159,11 @@ function CricketAddaMain() {
   // Official Scorer Request to Admin Modal State
   const [adminNoteModalVisible, setAdminNoteModalVisible] = useState(false);
   const [adminNoteText, setAdminNoteText] = useState('');
-  const [adminNoteCategory, setAdminNoteCategory] = useState('Post-Match Correction');
+  const [adminNoteCategory, setAdminNoteCategory] = useState('Runs / Extras Fix');
+  const [adminNoteInnings, setAdminNoteInnings] = useState(1);
+  const [adminNoteSelectedBallIdx, setAdminNoteSelectedBallIdx] = useState(null);
+  const [adminNoteTypeDropdownOpen, setAdminNoteTypeDropdownOpen] = useState(false);
+  const [adminNoteBallDropdownOpen, setAdminNoteBallDropdownOpen] = useState(false);
   const [isSendingAdminNote, setIsSendingAdminNote] = useState(false);
   const [correctionRequestsSentMap, setCorrectionRequestsSentMap] = useState({});
   const lastAppliedAdminEditAtRef = useRef(0);
@@ -15417,9 +15421,18 @@ function CricketAddaMain() {
     }
   };
 
+  const openAdminCorrectionModal = () => {
+    setAdminNoteCategory('Runs / Extras Fix');
+    setAdminNoteInnings(currentInnings === 2 ? 2 : 1);
+    setAdminNoteSelectedBallIdx(null);
+    setAdminNoteTypeDropdownOpen(false);
+    setAdminNoteBallDropdownOpen(false);
+    setAdminNoteModalVisible(true);
+  };
+
   const handleSendScorerNoteToAdmin = async () => {
     if (!adminNoteText || !adminNoteText.trim()) {
-      Alert.alert('Please enter details', 'Type what needs to be corrected for the tournament admin.');
+      Alert.alert('Please enter details', 'Briefly describe what needs to be changed for the Admin.');
       return;
     }
     setIsSendingAdminNote(true);
@@ -15427,17 +15440,32 @@ function CricketAddaMain() {
       const curMatch = (activeMatchId && matchesDb[activeMatchId]) || match || {};
       const overStr = `${Math.floor(liveBalls / 6)}.${liveBalls % 6}`;
       const matchTitle = curMatch.title || `${curMatch.teamA || battingTeamName || 'Team A'} vs ${curMatch.teamB || bowlingTeamName || 'Team B'}`;
+
+      const rawAllDeliveries = (Array.isArray(scoringHistory) && scoringHistory.length > 0)
+        ? scoringHistory
+        : (curMatch.balls && typeof curMatch.balls === 'object'
+          ? Object.values(curMatch.balls).sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0))
+          : (Array.isArray(curMatch.scoringHistory) ? curMatch.scoringHistory : []));
+
+      const selectedBallObj = (adminNoteSelectedBallIdx !== null && rawAllDeliveries[adminNoteSelectedBallIdx])
+        ? rawAllDeliveries[adminNoteSelectedBallIdx]
+        : null;
+      const targetContextTag = selectedBallObj
+        ? `Ball #${adminNoteSelectedBallIdx + 1} (${selectedBallObj.ballSymbol || selectedBallObj.addedRuns || 0} • ${selectedBallObj.striker || 'Batter'} vs ${selectedBallObj.bowler || 'Bowler'})`
+        : `${adminNoteInnings === 2 ? '2nd' : '1st'} Innings`;
+
       const payload = {
-        type: (isMatchOfficiallyEnded || adminNoteCategory === 'Post-Match Correction') ? 'correction_request' : 'scorer_note',
+        type: isMatchOfficiallyEnded ? 'correction_request' : 'scorer_note',
         matchId: activeMatchId,
         matchTitle,
         scorerName: activeScorer?.name || userProfile?.name || authName || 'Official Scorer',
         scorerId: userProfile?.id || '',
         scorerPhone: userProfile?.phone || authPhone || '',
         category: adminNoteCategory,
-        description: `[${adminNoteCategory}] (Over ${overStr}, Score ${liveRuns}/${liveWickets}): ${adminNoteText.trim()}`,
+        description: `[${adminNoteCategory} • ${targetContextTag}]: ${adminNoteText.trim()}`,
         over: overStr,
-        innings: currentInnings,
+        innings: adminNoteInnings,
+        ...(adminNoteSelectedBallIdx !== null ? { ballIndex: Number(adminNoteSelectedBallIdx) } : {}),
         scoreAtRequest: `${liveRuns}/${liveWickets}`,
         timestamp: Date.now(),
         status: 'pending',
@@ -15447,19 +15475,20 @@ function CricketAddaMain() {
       setIsSendingAdminNote(false);
       setAdminNoteModalVisible(false);
       setAdminNoteText('');
+      setAdminNoteSelectedBallIdx(null);
+      setAdminNoteTypeDropdownOpen(false);
+      setAdminNoteBallDropdownOpen(false);
 
       if (success) {
-        if (payload.type === 'correction_request' && activeMatchId) {
+        if (activeMatchId) {
           setCorrectionRequestsSentMap(prev => ({
             ...prev,
             [activeMatchId]: { timestamp: Date.now(), reason: payload.description },
           }));
         }
         showAppToast(
-          payload.type === 'correction_request'
-            ? '📝 Correction request sent! Tournament Admin will review & fix directly.'
-            : '✅ Correction request sent to Tournament Admin!',
-          payload.type === 'correction_request' ? '📝' : '✅',
+          '📝 Correction request sent! Tournament Admin will review & fix directly.',
+          '📝',
           'success'
         );
       } else {
@@ -26066,10 +26095,7 @@ function CricketAddaMain() {
                               alignItems: 'center',
                               justifyContent: 'center',
                             }}
-                            onPress={() => {
-                              setAdminNoteCategory('Post-Match Correction');
-                              setAdminNoteModalVisible(true);
-                            }}
+                            onPress={openAdminCorrectionModal}
                           >
                             <Text style={{ color: correctionRequestsSentMap[activeMatchId] ? '#7dd3fc' : '#fcd34d', fontSize: 13.5, fontWeight: '900' }}>
                               {correctionRequestsSentMap[activeMatchId]
@@ -28308,10 +28334,7 @@ function CricketAddaMain() {
                     {isUserScorerForMatch(currentMatchData) && (isMatchOfficiallyEnded || isScorecardMatchCompleted) && (
                       <TouchableOpacity
                         activeOpacity={0.85}
-                        onPress={() => {
-                          setAdminNoteCategory('Post-Match Correction');
-                          setAdminNoteModalVisible(true);
-                        }}
+                        onPress={openAdminCorrectionModal}
                         style={{
                           backgroundColor: correctionRequestsSentMap[currentMatchData?.id || activeMatchId] ? 'rgba(14, 165, 233, 0.12)' : 'rgba(245, 158, 11, 0.12)',
                           borderColor: correctionRequestsSentMap[currentMatchData?.id || activeMatchId] ? '#38bdf8' : '#f59e0b',
@@ -33415,163 +33438,444 @@ function CricketAddaMain() {
             borderWidth: 1.5,
             borderRadius: 18,
           }]}>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {/* Header */}
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: 'rgba(245, 158, 11, 0.15)', alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ fontSize: 18 }}>📝</Text>
-                  </View>
-                  <View>
-                    <Text style={{ color: currentTheme.isLight ? '#0f172a' : '#ffffff', fontSize: 15, fontWeight: '900' }}>
-                      Note to Match Admin
-                    </Text>
-                    <Text style={{ color: '#94a3b8', fontSize: 11 }}>
-                      Post-match scorecard correction request
-                    </Text>
-                  </View>
-                </View>
-                <TouchableOpacity
-                  style={{ padding: 6 }}
-                  onPress={() => setAdminNoteModalVisible(false)}
-                >
-                  <Text style={{ color: '#94a3b8', fontSize: 16, fontWeight: 'bold' }}>✕</Text>
-                </TouchableOpacity>
-              </View>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              {(() => {
+                const correctionTypes = [
+                  { label: 'Runs / Extras Fix', icon: '⚡', hint: 'e.g. Recorded as 4 runs, actually 1 Wide / No Ball / Penalty...' },
+                  { label: 'Wrong Batter / Strike Swap', icon: '🏏', hint: 'e.g. Amandeep and Darshan singh were swapped on strike...' },
+                  { label: 'Wicket / Dismissal Fix', icon: '☝️', hint: 'e.g. Batter was not out, or wrong catcher/bowler selected...' },
+                  { label: 'Bowler / Over Correction', icon: '🎯', hint: 'e.g. Bowler should be Rahul instead of Deepak for this over...' },
+                  { label: 'Drop Catch / Fielding Fix', icon: '🧤', hint: 'e.g. Wrong fielder name or dropped catch runs should be 2...' },
+                  { label: 'Result / Award Fix', icon: '🏆', hint: 'e.g. Winner margin or Player of the Match needs review...' },
+                ];
+                const activeTypeObj = correctionTypes.find(t => t.label === adminNoteCategory) || correctionTypes[0];
 
-              {/* Match Context Pill */}
-              <View style={{
-                backgroundColor: currentTheme.isLight ? '#f8fafc' : '#1e293b',
-                padding: 10,
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: currentTheme.isLight ? '#e2e8f0' : '#334155',
-                marginBottom: 12,
-              }}>
-                <Text style={{ fontSize: 11, color: '#94a3b8', fontWeight: 'bold', marginBottom: 2 }}>
-                  CURRENT MATCH STATUS:
-                </Text>
-                <Text style={{ fontSize: 12.5, fontWeight: '800', color: currentTheme.isLight ? '#0f172a' : '#f8fafc' }}>
-                  {battingTeamName} {liveRuns}/{liveWickets} • Over {Math.floor(liveBalls / 6)}.{liveBalls % 6} ({currentInnings === 2 ? '2nd Innings' : '1st Innings'})
-                </Text>
-                <Text style={{ fontSize: 11, color: '#38bdf8', marginTop: 2 }}>
-                  Striker: {striker || 'None'} • Bowler: {bowler || 'None'}
-                </Text>
-              </View>
+                const reqPair = resolveMatchTeamNames(
+                  {
+                    ...currentMatchData,
+                    title: currentMatchData?.title || match?.title,
+                    teamA: !isGenericTeamName(currentMatchData?.teamA) ? currentMatchData.teamA : match?.teamA,
+                    teamB: !isGenericTeamName(currentMatchData?.teamB) ? currentMatchData.teamB : match?.teamB,
+                    firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
+                  },
+                  inn1ScorecardData?.team || '',
+                  inn2ScorecardData?.team || ''
+                );
+                const rTeam1 = reqPair.team1;
+                const rTeam2 = reqPair.team2;
+                const rInn1Str = `${inn1ScorecardData?.runs ?? firstInningsSummary?.runs ?? 0}/${inn1ScorecardData?.wickets ?? firstInningsSummary?.wickets ?? 0}`;
+                const rInn2Str = `${inn2ScorecardData?.runs ?? liveRuns ?? 0}/${inn2ScorecardData?.wickets ?? liveWickets ?? 0}`;
 
-              {/* Category selector chips */}
-              <Text style={{ fontSize: 11, fontWeight: 'bold', color: currentTheme.isLight ? '#475569' : '#94a3b8', marginBottom: 6 }}>
-                SELECT CORRECTION TYPE:
-              </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
-                {[
-                  'Post-Match Correction',
-                  'Runs / Extras',
-                  'Wrong Batsman on Strike',
-                  'Wicket / Dismissal Fix',
-                  'Bowler Overs Correction',
-                  'General Scorer Note',
-                ].map(cat => {
-                  const isSel = adminNoteCategory === cat;
-                  return (
-                    <TouchableOpacity
-                      key={cat}
-                      style={{
-                        paddingHorizontal: 10,
-                        paddingVertical: 5,
-                        borderRadius: 8,
-                        backgroundColor: isSel ? '#f59e0b' : (currentTheme.isLight ? '#f1f5f9' : '#1e293b'),
+                const curMatchObj = (activeMatchId && matchesDb[activeMatchId]) || currentMatchData || match || {};
+                const allMatchDeliveries = (Array.isArray(scoringHistory) && scoringHistory.length > 0)
+                  ? scoringHistory
+                  : (curMatchObj.balls && typeof curMatchObj.balls === 'object'
+                    ? Object.values(curMatchObj.balls).sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0))
+                    : (Array.isArray(curMatchObj.scoringHistory) ? curMatchObj.scoringHistory : []));
+
+                let seqLegalCount = 0;
+                const innBallsForPicker = [];
+                allMatchDeliveries.forEach((d, origIdx) => {
+                  if (!d) return;
+                  const dInn = d.innings !== undefined ? Number(d.innings) : 1;
+                  if (dInn !== adminNoteInnings) return;
+                  const exType = d.extraType || 'none';
+                  const pDelT = d.penaltyDeliveryType || d.penaltyRunType || 'none';
+                  const isPenWd = exType === 'penalty' && pDelT === 'wide';
+                  const isLeg = d.isLegalDelivery !== false && exType !== 'wide' && exType !== 'noBall' && !isPenWd && (exType !== 'penalty' || d.isLegalDelivery === true);
+                  const ovDisplay = `${Math.floor(seqLegalCount / 6)}.${(seqLegalCount % 6) + (isLeg ? 1 : 0)}`;
+                  if (isLeg) seqLegalCount++;
+                  const sym = d.ballSymbol || (d.isWkt ? 'W' : String(d.addedRuns ?? d.runs ?? 0));
+                  innBallsForPicker.push({
+                    origIdx,
+                    overStr: ovDisplay,
+                    sym,
+                    striker: d.striker || 'Batter',
+                    bowler: d.bowler || 'Bowler',
+                    isWkt: Boolean(d.isWkt || sym === 'W'),
+                  });
+                });
+                const selectedBallItem = adminNoteSelectedBallIdx !== null
+                  ? innBallsForPicker.find(b => b.origIdx === adminNoteSelectedBallIdx) || null
+                  : null;
+
+                return (
+                  <>
+                    {/* Header */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                        <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: 'rgba(245, 158, 11, 0.15)', alignItems: 'center', justifyContent: 'center' }}>
+                          <Text style={{ fontSize: 18 }}>📝</Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: currentTheme.isLight ? '#0f172a' : '#ffffff', fontSize: 15, fontWeight: '900' }}>
+                            Request Match Correction
+                          </Text>
+                          <Text style={{ color: '#94a3b8', fontSize: 11 }}>
+                            Send correction details directly to Admin
+                          </Text>
+                        </View>
+                      </View>
+                      <TouchableOpacity
+                        style={{ padding: 6 }}
+                        onPress={() => {
+                          setAdminNoteTypeDropdownOpen(false);
+                          setAdminNoteBallDropdownOpen(false);
+                          setAdminNoteModalVisible(false);
+                        }}
+                      >
+                        <Text style={{ color: '#94a3b8', fontSize: 16, fontWeight: 'bold' }}>✕</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* Match Summary Pill */}
+                    <View style={{
+                      backgroundColor: currentTheme.isLight ? '#f8fafc' : '#1e293b',
+                      paddingHorizontal: 11,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: currentTheme.isLight ? '#e2e8f0' : '#334155',
+                      marginBottom: 12,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: currentTheme.isLight ? '#0f172a' : '#f8fafc' }} numberOfLines={1}>
+                          {rTeam1} {rInn1Str}  vs  {rTeam2} {rInn2Str}
+                        </Text>
+                        <Text style={{ fontSize: 10.5, color: '#94a3b8', marginTop: 1 }}>
+                          {isMatchOfficiallyEnded ? 'Completed Match • Admin Direct Fix' : `Live Match • ${currentInnings === 2 ? '2nd' : '1st'} Innings`}
+                        </Text>
+                      </View>
+                      <View style={{
+                        backgroundColor: isMatchOfficiallyEnded ? 'rgba(16, 185, 129, 0.16)' : 'rgba(239, 68, 68, 0.18)',
+                        borderColor: isMatchOfficiallyEnded ? '#10b981' : '#ef4444',
                         borderWidth: 1,
-                        borderColor: isSel ? '#d97706' : (currentTheme.isLight ? '#cbd5e1' : '#334155'),
-                      }}
-                      onPress={() => setAdminNoteCategory(cat)}
-                    >
-                      <Text style={{
-                        fontSize: 11,
-                        fontWeight: '700',
-                        color: isSel ? '#020617' : (currentTheme.isLight ? '#334155' : '#cbd5e1'),
+                        paddingHorizontal: 7,
+                        paddingVertical: 2.5,
+                        borderRadius: 6,
                       }}>
-                        {cat}
+                        <Text style={{ fontSize: 9.5, fontWeight: '900', color: isMatchOfficiallyEnded ? '#34d399' : '#fca5a5' }}>
+                          {isMatchOfficiallyEnded ? 'COMPLETED' : 'LIVE'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Dropdown 1: Correction Type */}
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: currentTheme.isLight ? '#475569' : '#94a3b8', letterSpacing: 0.4, marginBottom: 5 }}>
+                      1. CORRECTION TYPE
+                    </Text>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => {
+                        setAdminNoteBallDropdownOpen(false);
+                        setAdminNoteTypeDropdownOpen(v => !v);
+                      }}
+                      style={{
+                        backgroundColor: currentTheme.isLight ? '#f8fafc' : '#0b1329',
+                        borderColor: adminNoteTypeDropdownOpen ? '#f59e0b' : (currentTheme.isLight ? '#cbd5e1' : '#334155'),
+                        borderWidth: 1.2,
+                        borderRadius: 10,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: adminNoteTypeDropdownOpen ? 4 : 11,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                        <Text style={{ fontSize: 14 }}>{activeTypeObj.icon}</Text>
+                        <Text style={{ fontSize: 13, fontWeight: '800', color: currentTheme.isLight ? '#0f172a' : '#ffffff' }} numberOfLines={1}>
+                          {activeTypeObj.label}
+                        </Text>
+                      </View>
+                      <Text style={{ color: '#f59e0b', fontSize: 13, fontWeight: '900' }}>
+                        {adminNoteTypeDropdownOpen ? '▲' : '▼'}
                       </Text>
                     </TouchableOpacity>
-                  );
-                })}
-              </View>
 
-              {/* Text Input */}
-              <Text style={{ fontSize: 11, fontWeight: 'bold', color: currentTheme.isLight ? '#475569' : '#94a3b8', marginBottom: 6 }}>
-                DETAILS FOR TOURNAMENT ADMIN:
-              </Text>
-              <TextInput
-                style={{
-                  backgroundColor: currentTheme.isLight ? '#f8fafc' : '#0b1329',
-                  borderColor: currentTheme.isLight ? '#cbd5e1' : '#334155',
-                  borderWidth: 1,
-                  borderRadius: 10,
-                  padding: 12,
-                  color: currentTheme.isLight ? '#0f172a' : '#ffffff',
-                  fontSize: 13,
-                  minHeight: 90,
-                  textAlignVertical: 'top',
-                  marginBottom: 10,
-                }}
-                multiline
-                numberOfLines={4}
-                placeholder="Explain the correction needed (e.g. Over 2 Ball 3 was recorded as 4 runs instead of 1 wide; or Tanu got out on 12 and Gagan should be on strike)..."
-                placeholderTextColor="#64748b"
-                value={adminNoteText}
-                onChangeText={setAdminNoteText}
-              />
+                    {adminNoteTypeDropdownOpen && (
+                      <View style={{
+                        backgroundColor: currentTheme.isLight ? '#ffffff' : '#0b1329',
+                        borderColor: '#f59e0b',
+                        borderWidth: 1,
+                        borderRadius: 10,
+                        marginBottom: 11,
+                        overflow: 'hidden',
+                      }}>
+                        {correctionTypes.map((opt, oIdx) => {
+                          const isSel = opt.label === adminNoteCategory;
+                          return (
+                            <TouchableOpacity
+                              key={opt.label}
+                              activeOpacity={0.8}
+                              onPress={() => {
+                                setAdminNoteCategory(opt.label);
+                                setAdminNoteTypeDropdownOpen(false);
+                              }}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                paddingHorizontal: 12,
+                                paddingVertical: 9.5,
+                                backgroundColor: isSel ? 'rgba(245, 158, 11, 0.16)' : 'transparent',
+                                borderBottomWidth: oIdx === correctionTypes.length - 1 ? 0 : 0.6,
+                                borderBottomColor: currentTheme.isLight ? '#e2e8f0' : '#1e293b',
+                              }}
+                            >
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                <Text style={{ fontSize: 13 }}>{opt.icon}</Text>
+                                <Text style={{
+                                  fontSize: 12.5,
+                                  fontWeight: isSel ? '900' : '600',
+                                  color: isSel ? '#fbbf24' : (currentTheme.isLight ? '#0f172a' : '#e2e8f0'),
+                                }}>
+                                  {opt.label}
+                                </Text>
+                              </View>
+                              {isSel && <Text style={{ color: '#fbbf24', fontSize: 12, fontWeight: '900' }}>✓</Text>}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
 
-              <View style={{
-                backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                padding: 10,
-                borderRadius: 8,
-                borderWidth: 1,
-                borderColor: 'rgba(245, 158, 11, 0.3)',
-                marginBottom: 14,
-              }}>
-                <Text style={{ fontSize: 11, color: '#f59e0b', lineHeight: 16 }}>
-                  ⚡ <Text style={{ fontWeight: 'bold' }}>Zero Match Interruption:</Text> Live scoring will continue without stopping. The tournament admin will review this note and edit the scorecard after the match finishes.
-                </Text>
-              </View>
+                    {/* Step 2: Innings Toggle + Ball Dropdown */}
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: currentTheme.isLight ? '#475569' : '#94a3b8', letterSpacing: 0.4, marginBottom: 5 }}>
+                      2. INNINGS & BALL (OPTIONAL)
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 6, marginBottom: 7 }}>
+                      {[
+                        { num: 1, label: `1st • ${rTeam1}` },
+                        { num: 2, label: `2nd • ${rTeam2}` },
+                      ].map(innBtn => {
+                        const isSelInn = adminNoteInnings === innBtn.num;
+                        return (
+                          <TouchableOpacity
+                            key={innBtn.num}
+                            activeOpacity={0.85}
+                            onPress={() => {
+                              setAdminNoteInnings(innBtn.num);
+                              setAdminNoteSelectedBallIdx(null);
+                              setAdminNoteBallDropdownOpen(false);
+                            }}
+                            style={{
+                              flex: 1,
+                              paddingVertical: 7.5,
+                              paddingHorizontal: 8,
+                              borderRadius: 8,
+                              borderWidth: 1.2,
+                              backgroundColor: isSelInn ? 'rgba(2, 132, 199, 0.22)' : (currentTheme.isLight ? '#f1f5f9' : '#1e293b'),
+                              borderColor: isSelInn ? '#38bdf8' : (currentTheme.isLight ? '#cbd5e1' : '#334155'),
+                              alignItems: 'center',
+                            }}
+                          >
+                            <Text style={{
+                              fontSize: 11.5,
+                              fontWeight: isSelInn ? '900' : '700',
+                              color: isSelInn ? '#38bdf8' : (currentTheme.isLight ? '#475569' : '#94a3b8'),
+                            }} numberOfLines={1}>
+                              {innBtn.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
 
-              {/* Actions */}
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <TouchableOpacity
-                  style={{
-                    flex: 1,
-                    paddingVertical: 12,
-                    borderRadius: 10,
-                    backgroundColor: currentTheme.isLight ? '#e2e8f0' : '#1e293b',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                  onPress={() => setAdminNoteModalVisible(false)}
-                >
-                  <Text style={{ color: currentTheme.isLight ? '#334155' : '#cbd5e1', fontWeight: 'bold', fontSize: 13 }}>
-                    Cancel
-                  </Text>
-                </TouchableOpacity>
+                    {/* Dropdown 2: Ball Selector */}
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => {
+                        setAdminNoteTypeDropdownOpen(false);
+                        setAdminNoteBallDropdownOpen(v => !v);
+                      }}
+                      style={{
+                        backgroundColor: currentTheme.isLight ? '#f8fafc' : '#0b1329',
+                        borderColor: adminNoteBallDropdownOpen ? '#38bdf8' : (currentTheme.isLight ? '#cbd5e1' : '#334155'),
+                        borderWidth: 1.2,
+                        borderRadius: 10,
+                        paddingHorizontal: 12,
+                        paddingVertical: 9.5,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: adminNoteBallDropdownOpen ? 4 : 11,
+                      }}
+                    >
+                      <Text style={{
+                        fontSize: 12.5,
+                        fontWeight: selectedBallItem ? '800' : '600',
+                        color: selectedBallItem ? '#38bdf8' : (currentTheme.isLight ? '#475569' : '#cbd5e1'),
+                        flex: 1,
+                        marginRight: 8,
+                      }} numberOfLines={1}>
+                        {selectedBallItem
+                          ? `Ov ${selectedBallItem.overStr} • [${selectedBallItem.sym}] ${selectedBallItem.striker} vs ${selectedBallItem.bowler}`
+                          : 'Entire Innings / Not Specific Ball'}
+                      </Text>
+                      <Text style={{ color: '#38bdf8', fontSize: 12, fontWeight: '900' }}>
+                        {adminNoteBallDropdownOpen ? '▲' : '▼'}
+                      </Text>
+                    </TouchableOpacity>
 
-                <TouchableOpacity
-                  style={{
-                    flex: 2,
-                    paddingVertical: 12,
-                    borderRadius: 10,
-                    backgroundColor: '#f59e0b',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    opacity: isSendingAdminNote ? 0.7 : 1,
-                  }}
-                  disabled={isSendingAdminNote}
-                  onPress={handleSendScorerNoteToAdmin}
-                >
-                  <Text style={{ color: '#020617', fontWeight: '900', fontSize: 13 }}>
-                    {isSendingAdminNote ? 'Sending to Admin...' : 'Send Request to Admin 📨'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+                    {adminNoteBallDropdownOpen && (
+                      <View style={{
+                        backgroundColor: currentTheme.isLight ? '#ffffff' : '#0b1329',
+                        borderColor: '#38bdf8',
+                        borderWidth: 1,
+                        borderRadius: 10,
+                        marginBottom: 11,
+                        maxHeight: 165,
+                        overflow: 'hidden',
+                      }}>
+                        <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={true}>
+                          <TouchableOpacity
+                            onPress={() => {
+                              setAdminNoteSelectedBallIdx(null);
+                              setAdminNoteBallDropdownOpen(false);
+                            }}
+                            style={{
+                              paddingHorizontal: 12,
+                              paddingVertical: 9,
+                              backgroundColor: adminNoteSelectedBallIdx === null ? 'rgba(56, 189, 248, 0.14)' : 'transparent',
+                              borderBottomWidth: 0.6,
+                              borderBottomColor: currentTheme.isLight ? '#e2e8f0' : '#1e293b',
+                            }}
+                          >
+                            <Text style={{
+                              fontSize: 12,
+                              fontWeight: adminNoteSelectedBallIdx === null ? '800' : '600',
+                              color: adminNoteSelectedBallIdx === null ? '#38bdf8' : (currentTheme.isLight ? '#334155' : '#cbd5e1'),
+                            }}>
+                              Entire Innings / Not Specific Ball
+                            </Text>
+                          </TouchableOpacity>
+
+                          {innBallsForPicker.length === 0 ? (
+                            <Text style={{ fontSize: 11.5, color: '#64748b', padding: 12, textAlign: 'center' }}>
+                              No deliveries recorded in this innings yet
+                            </Text>
+                          ) : (
+                            [...innBallsForPicker].reverse().map((bItem) => {
+                              const isSelBall = adminNoteSelectedBallIdx === bItem.origIdx;
+                              return (
+                                <TouchableOpacity
+                                  key={`pick_ball_${bItem.origIdx}`}
+                                  onPress={() => {
+                                    setAdminNoteSelectedBallIdx(bItem.origIdx);
+                                    setAdminNoteBallDropdownOpen(false);
+                                  }}
+                                  style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    paddingHorizontal: 12,
+                                    paddingVertical: 8.5,
+                                    backgroundColor: isSelBall ? 'rgba(56, 189, 248, 0.16)' : 'transparent',
+                                    borderBottomWidth: 0.5,
+                                    borderBottomColor: currentTheme.isLight ? '#e2e8f0' : '#1e293b',
+                                  }}
+                                >
+                                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#94a3b8', width: 34 }}>
+                                      {bItem.overStr}
+                                    </Text>
+                                    <View style={{
+                                      paddingHorizontal: 6,
+                                      paddingVertical: 1.5,
+                                      borderRadius: 5,
+                                      backgroundColor: bItem.isWkt ? 'rgba(239, 68, 68, 0.25)' : 'rgba(56, 189, 248, 0.18)',
+                                    }}>
+                                      <Text style={{ fontSize: 11, fontWeight: '900', color: bItem.isWkt ? '#fca5a5' : '#38bdf8' }}>
+                                        {bItem.sym}
+                                      </Text>
+                                    </View>
+                                    <Text style={{ fontSize: 12, color: currentTheme.isLight ? '#0f172a' : '#e2e8f0', flex: 1 }} numberOfLines={1}>
+                                      {bItem.striker} vs {bItem.bowler}
+                                    </Text>
+                                  </View>
+                                  {isSelBall && <Text style={{ color: '#38bdf8', fontSize: 12, fontWeight: '900' }}>✓</Text>}
+                                </TouchableOpacity>
+                              );
+                            })
+                          )}
+                        </ScrollView>
+                      </View>
+                    )}
+
+                    {/* Step 3: Short Note Input */}
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: currentTheme.isLight ? '#475569' : '#94a3b8', letterSpacing: 0.4, marginBottom: 5 }}>
+                      3. WHAT NEEDS TO BE CHANGED?
+                    </Text>
+                    <TextInput
+                      style={{
+                        backgroundColor: currentTheme.isLight ? '#f8fafc' : '#0b1329',
+                        borderColor: currentTheme.isLight ? '#cbd5e1' : '#334155',
+                        borderWidth: 1,
+                        borderRadius: 10,
+                        padding: 11,
+                        color: currentTheme.isLight ? '#0f172a' : '#ffffff',
+                        fontSize: 13,
+                        minHeight: 74,
+                        textAlignVertical: 'top',
+                        marginBottom: 14,
+                      }}
+                      multiline
+                      numberOfLines={3}
+                      placeholder={activeTypeObj.hint}
+                      placeholderTextColor="#64748b"
+                      value={adminNoteText}
+                      onChangeText={setAdminNoteText}
+                    />
+
+                    {/* Actions */}
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <TouchableOpacity
+                        style={{
+                          flex: 1,
+                          paddingVertical: 12,
+                          borderRadius: 10,
+                          backgroundColor: currentTheme.isLight ? '#e2e8f0' : '#1e293b',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                        onPress={() => {
+                          setAdminNoteTypeDropdownOpen(false);
+                          setAdminNoteBallDropdownOpen(false);
+                          setAdminNoteModalVisible(false);
+                        }}
+                      >
+                        <Text style={{ color: currentTheme.isLight ? '#334155' : '#cbd5e1', fontWeight: 'bold', fontSize: 13 }}>
+                          Cancel
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={{
+                          flex: 2,
+                          paddingVertical: 12,
+                          borderRadius: 10,
+                          backgroundColor: '#f59e0b',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          opacity: isSendingAdminNote ? 0.7 : 1,
+                        }}
+                        disabled={isSendingAdminNote}
+                        onPress={handleSendScorerNoteToAdmin}
+                      >
+                        <Text style={{ color: '#020617', fontWeight: '900', fontSize: 13 }}>
+                          {isSendingAdminNote ? 'Sending to Admin...' : 'Send Request to Admin 📨'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </>
+                );
+              })()}
             </ScrollView>
           </View>
         </View>
@@ -34016,8 +34320,7 @@ function CricketAddaMain() {
                 <TouchableOpacity
                   onPress={() => {
                     setScorerActionsModalVisible(false);
-                    setAdminNoteCategory('Post-Match Correction');
-                    setTimeout(() => setAdminNoteModalVisible(true), 60);
+                    setTimeout(() => openAdminCorrectionModal(), 60);
                   }}
                   style={{
                     flexDirection: 'row',
@@ -35156,8 +35459,7 @@ function CricketAddaMain() {
                           }}
                           onPress={() => {
                             setMatchCompletedModalVisible(false);
-                            setAdminNoteCategory('Post-Match Correction');
-                            setTimeout(() => setAdminNoteModalVisible(true), 60);
+                            setTimeout(() => openAdminCorrectionModal(), 60);
                           }}
                         >
                           <Text style={{ color: correctionRequestsSentMap[activeMatchId] ? '#7dd3fc' : '#fcd34d', fontSize: 13, fontWeight: '900' }}>

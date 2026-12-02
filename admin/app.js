@@ -197,6 +197,9 @@ function getMatchScoringHistory(match) {
   if (!match) return [];
   if (Array.isArray(match.scoringHistory) && match.scoringHistory.length > 0) return match.scoringHistory;
   if (Array.isArray(match.liveState?.scoringHistory) && match.liveState.scoringHistory.length > 0) return match.liveState.scoringHistory;
+  if (match.balls && typeof match.balls === 'object') {
+    return Object.values(match.balls).sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+  }
   return [];
 }
 
@@ -1631,7 +1634,7 @@ function renderBallTimeline(match) {
   if (!container) return;
   const countBadge = document.getElementById('balls-total-count');
 
-  const history = match.liveState?.scoringHistory || [];
+  const history = getMatchScoringHistory(match);
   updateElementTextIfChanged(countBadge, history.length);
 
   let newTimelineHtml = '';
