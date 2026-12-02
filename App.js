@@ -1973,6 +1973,9 @@ function calculateMatchAwardsAndMVP(matchData, liveDataInnings1 = null, liveData
   });
 
   const mvpLeaderboard = [...playerList].sort((a, b) => b.totalMvpPts - a.totalMvpPts);
+  mvpLeaderboard.forEach((p, idx) => {
+    p.rank = idx + 1;
+  });
 
   const battersList = playerList
     .filter(p => p.didBat && (p.runs > 0 || p.balls > 0))
@@ -28221,7 +28224,10 @@ function CricketAddaMain() {
                       {bestBat && (
                         <TouchableOpacity
                           activeOpacity={0.8}
-                          onPress={() => setSelectedMvpPlayer({ ...bestBat, rank: bestBat.rank || '—' })}
+                          onPress={() => {
+                            const matchedRank = bestBat.rank || (leaderboard.findIndex((p) => p.name === bestBat.name) + 1) || '—';
+                            setSelectedMvpPlayer({ ...bestBat, rank: matchedRank });
+                          }}
                           style={{
                             flex: 1,
                             backgroundColor: currentTheme.isLight ? '#f0f9ff' : '#0a192f',
@@ -28260,7 +28266,10 @@ function CricketAddaMain() {
                       {bestBowl && (
                         <TouchableOpacity
                           activeOpacity={0.8}
-                          onPress={() => setSelectedMvpPlayer({ ...bestBowl, rank: bestBowl.rank || '—' })}
+                          onPress={() => {
+                            const matchedRank = bestBowl.rank || (leaderboard.findIndex((p) => p.name === bestBowl.name) + 1) || '—';
+                            setSelectedMvpPlayer({ ...bestBowl, rank: matchedRank });
+                          }}
                           style={{
                             flex: 1,
                             backgroundColor: currentTheme.isLight ? '#ecfdf5' : '#0a192f',
@@ -41255,29 +41264,6 @@ function CricketAddaMain() {
                 )}
               </View>
             </ScrollView>
-
-            {/* Dismiss Button */}
-            <TouchableOpacity
-              activeOpacity={0.85}
-              style={{
-                height: 46,
-                borderRadius: 12,
-                backgroundColor: currentTheme.primary || '#00e676',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginTop: 14,
-                shadowColor: currentTheme.primary || '#00e676',
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.35,
-                shadowRadius: 5,
-                elevation: 5,
-              }}
-              onPress={() => setSelectedMvpPlayer(null)}
-            >
-              <Text style={{ color: currentTheme.primaryText || '#000000', fontWeight: '900', fontSize: 14.5, letterSpacing: 0.5 }}>
-                Close ✓
-              </Text>
-            </TouchableOpacity>
           </View>
         </View>
       </Modal>
