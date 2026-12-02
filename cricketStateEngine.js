@@ -252,6 +252,7 @@ export function deriveInningsStateFromDeliveries(deliveries = [], inningsNum = 1
       triples: 0,
       isNotOut: true,
       dismissal: 'batting *',
+      sr: '0.0',
       strikeRate: '0.0',
       battingOrder: Object.keys(battersMap).length + 1,
     };
@@ -435,7 +436,9 @@ export function deriveInningsStateFromDeliveries(deliveries = [], inningsNum = 1
     else if (runsOffBat === 6) strikerBatter.sixes += 1;
 
     const bCount = strikerBatter.balls;
-    strikerBatter.strikeRate = bCount > 0 ? ((strikerBatter.runs / bCount) * 100).toFixed(1) : '0.0';
+    const calcSr = bCount > 0 ? ((strikerBatter.runs / bCount) * 100).toFixed(1) : '0.0';
+    strikerBatter.strikeRate = calcSr;
+    strikerBatter.sr = calcSr;
 
     // Wicket handling on batter
     if (isWkt) {
