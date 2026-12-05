@@ -9148,6 +9148,7 @@ function CricketAddaMain() {
   const [matchResultText, setMatchResultText] = useState('');
   const [cancelMatchModalVisible, setCancelMatchModalVisible] = useState(false);
   const [selectedCancelReasonId, setSelectedCancelReasonId] = useState('rain_wet_outfield');
+  const [customCancelReasonText, setCustomCancelReasonText] = useState('');
   const [applyDLSIfEligible, setApplyDLSIfEligible] = useState(true);
 
   const [dlsModalVisible, setDlsModalVisible] = useState(false);
@@ -16413,119 +16414,142 @@ function CricketAddaMain() {
   };
 
   const handleConfirmCancelMatch = () => {
-    if (isMatchOfficiallyEnded) {
+    try {
+      if (isMatchOfficiallyEnded) {
+        setCancelMatchModalVisible(false);
+        showAppToast('Match is already ended & locked. No changes allowed 🔒', '🔒', 'warning');
+        return;
+      }
+      const selectedObj = CANCEL_MATCH_REASONS.find(r => r.id === selectedCancelReasonId) || CANCEL_MATCH_REASONS[0];
+      const baseReason = selectedCancelReasonId === 'custom_reason'
+        ? (String(customCancelReasonText || '').trim() || 'Cancelled by Tournament Scorer')
+        : selectedObj.title;
+
+      const firstInnRuns = firstInningsSummary ? firstInningsSummary.runs : (currentMatchData?.innings1?.runs || 184);
+      const cancelPair = resolveMatchTeamNames(
+        {
+          ...currentMatchData,
+          title: currentMatchData?.title || match?.title,
+          firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
+        },
+        currentMatchData?.innings1?.team || '',
+        currentMatchData?.innings2?.team || battingTeamName || ''
+      );
+      const inn1Team = cancelPair.team1;
+      const inn2Team = cancelPair.team2;
+
+      const dls = calculateDLS(
+        firstInnRuns,
+        maxOvers,
+        liveRuns,
+        liveWickets,
+        liveBalls,
+        inn1Team,
+        inn2Team,
+        currentInnings
+      );
+
+      const willApplyDLS = dls.isApplicable && applyDLSIfEligible;
+
+      const finalStatus = willApplyDLS ? 'completed' : 'abandoned';
+      const finalResultText = willApplyDLS
+        ? `${dls.verdictText} (${baseReason})`
+        : `⛔ Match Abandoned due to ${baseReason} (No Result)`;
+      const finalizedAt = Date.now();
+
+      // Close modal & reset inputs first to avoid Android Modal overlay lock
       setCancelMatchModalVisible(false);
-      showAppToast('Match is already ended & locked. No changes allowed 🔒', '🔒', 'warning');
-      return;
+      setCustomCancelReasonText('');
+      setSelectedCancelReasonId('rain_wet_outfield');
+      setMatchResultText(finalResultText);
+
+      // 1. Update matches database & active match state
+      const cur = matchesDb[activeMatchId] || {};
+      const updatedMatch = {
+        ...cur,
+        status: finalStatus,
+        isLocked: true,
+        isFinalized: true,
+        isPendingEndMatch: false,
+        finalizedAt,
+        result: finalResultText,
+        cancelReason: baseReason,
+        dlsApplied: willApplyDLS,
+        dlsParScore: dls.isApplicable ? dls.parScore : null,
+        cancelledAt: `${oversStr} ov`,
+        innings1: {
+          ...(cur.innings1 || {}),
+          runs: currentInnings === 1 ? liveRuns : (firstInningsSummary ? firstInningsSummary.runs : (cur.innings1?.runs || liveRuns)),
+          wickets: currentInnings === 1 ? liveWickets : (firstInningsSummary ? firstInningsSummary.wickets : (cur.innings1?.wickets || liveWickets)),
+          overs: currentInnings === 1 ? oversStr : (firstInningsSummary ? firstInningsSummary.overs : (cur.innings1?.overs || oversStr)),
+        },
+        innings2: {
+          ...(cur.innings2 || {}),
+          runs: currentInnings === 2 ? liveRuns : (cur.innings2?.runs || 0),
+          wickets: currentInnings === 2 ? liveWickets : (cur.innings2?.wickets || 0),
+          overs: currentInnings === 2 ? oversStr : (cur.innings2?.overs || '0.0'),
+        },
+        lastUpdatedAt: finalizedAt,
+      };
+
+      setMatch(prev => ({
+        ...prev,
+        status: finalStatus,
+        isLocked: true,
+        isFinalized: true,
+        isPendingEndMatch: false,
+        finalizedAt,
+        result: finalResultText,
+      }));
+
+      setMatchesDb(prev => {
+        const nextDb = { ...prev, [activeMatchId]: updatedMatch };
+        AsyncStorage.setItem(STORAGE_KEYS.MATCHES_DB, JSON.stringify(nextDb)).catch(() => {});
+        return nextDb;
+      });
+
+      setActiveScoringSessionMatchId(prev => (prev === activeMatchId ? null : prev));
+
+      if (isFirebaseConfigured()) {
+        syncMatchToFirebaseDirect(activeMatchId, updatedMatch).catch(() => {});
+      }
+
+      // 2. Append commentary
+      const commSummary = willApplyDLS
+        ? `🏆 MATCH DECIDED BY DLS METHOD (${oversStr} ov) • ${finalResultText} • DLS Par: ${dls.parScore}, Actual: ${liveRuns}/${liveWickets}`
+        : `⛔ MATCH ABANDONED (${oversStr} ov) • ${finalResultText}`;
+
+      const cancelComm = {
+        id: `comm_cancel_${finalizedAt}`,
+        isOverEnd: true,
+        overNum: Math.floor(liveBalls / 6),
+        overSummary: commSummary,
+      };
+      const updatedCancelCommList = [cancelComm, ...liveCommentaryList];
+      setLiveCommentaryList(updatedCancelCommList);
+      broadcastMatchState({
+        status: finalStatus,
+        isLocked: true,
+        isFinalized: true,
+        isPendingEndMatch: false,
+        finalizedAt,
+        result: finalResultText,
+        liveCommentaryList: updatedCancelCommList,
+      });
+
+      // 3. Notify & navigate back cleanly
+      showAppToast(
+        willApplyDLS ? `🏆 Match Decided via DLS: ${finalResultText}` : `⛔ Match Abandoned (${baseReason})`,
+        willApplyDLS ? '🏆' : '⛔',
+        'warning'
+      );
+      setActiveTab('matches');
+      setNavHistory(['matches']);
+    } catch (cancelErr) {
+      console.error('[handleConfirmCancelMatch Error]', cancelErr);
+      setCancelMatchModalVisible(false);
+      showAppToast('Could not cancel match: ' + (cancelErr?.message || 'Unknown error'), '⚠️', 'error');
     }
-    const selectedObj = CANCEL_MATCH_REASONS.find(r => r.id === selectedCancelReasonId) || CANCEL_MATCH_REASONS[0];
-    const baseReason = selectedCancelReasonId === 'custom_reason'
-      ? (customCancelReasonText.trim() || 'Cancelled by Tournament Scorer')
-      : selectedObj.title;
-
-    const firstInnRuns = firstInningsSummary ? firstInningsSummary.runs : (currentMatchData?.innings1?.runs || 184);
-    const cancelPair = resolveMatchTeamNames(
-      {
-        ...currentMatchData,
-        title: currentMatchData?.title || match?.title,
-        firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
-      },
-      currentMatchData?.innings1?.team || '',
-      currentMatchData?.innings2?.team || battingTeamName || ''
-    );
-    const inn1Team = cancelPair.team1;
-    const inn2Team = cancelPair.team2;
-
-    const dls = calculateDLS(
-      firstInnRuns,
-      maxOvers,
-      liveRuns,
-      liveWickets,
-      liveBalls,
-      inn1Team,
-      inn2Team,
-      currentInnings
-    );
-
-    const willApplyDLS = dls.isApplicable && applyDLSIfEligible;
-
-    const finalStatus = willApplyDLS ? 'completed' : 'abandoned';
-    const finalResultText = willApplyDLS
-      ? `${dls.verdictText} (${baseReason})`
-      : `⛔ Match Abandoned due to ${baseReason} (No Result)`;
-
-    // 1. Update matches database
-    const cur = matchesDb[activeMatchId] || {};
-    const updatedMatch = {
-      ...cur,
-      status: finalStatus,
-      isLocked: true,
-      isFinalized: true,
-      finalizedAt: Date.now(),
-      result: finalResultText,
-      cancelReason: baseReason,
-      dlsApplied: willApplyDLS,
-      dlsParScore: dls.isApplicable ? dls.parScore : null,
-      cancelledAt: `${oversStr} ov`,
-      innings1: {
-        ...(cur.innings1 || {}),
-        runs: currentInnings === 1 ? liveRuns : (firstInningsSummary ? firstInningsSummary.runs : (cur.innings1?.runs || liveRuns)),
-        wickets: currentInnings === 1 ? liveWickets : (firstInningsSummary ? firstInningsSummary.wickets : (cur.innings1?.wickets || liveWickets)),
-        overs: currentInnings === 1 ? oversStr : (firstInningsSummary ? firstInningsSummary.overs : (cur.innings1?.overs || oversStr)),
-      },
-      innings2: {
-        ...(cur.innings2 || {}),
-        runs: currentInnings === 2 ? liveRuns : (cur.innings2?.runs || 0),
-        wickets: currentInnings === 2 ? liveWickets : (cur.innings2?.wickets || 0),
-        overs: currentInnings === 2 ? oversStr : (cur.innings2?.overs || '0.0'),
-      },
-      lastUpdatedAt: Date.now(),
-    };
-
-    setMatchesDb(prev => {
-      const nextDb = { ...prev, [activeMatchId]: updatedMatch };
-      AsyncStorage.setItem(STORAGE_KEYS.MATCHES_DB, JSON.stringify(nextDb)).catch(() => {});
-      return nextDb;
-    });
-
-    if (isFirebaseConfigured()) {
-      syncMatchToFirebaseDirect(activeMatchId, updatedMatch).catch(() => {});
-    }
-
-    // 2. Append commentary
-    const commSummary = willApplyDLS
-      ? `🏆 MATCH DECIDED BY DLS METHOD (${oversStr} ov) • ${finalResultText} • DLS Par: ${dls.parScore}, Actual: ${liveRuns}/${liveWickets}`
-      : `⛔ MATCH ABANDONED (${oversStr} ov) • ${finalResultText}`;
-
-    const cancelComm = {
-      id: `comm_cancel_${Date.now()}`,
-      isOverEnd: true,
-      overNum: Math.floor(liveBalls / 6),
-      overSummary: commSummary,
-    };
-    const updatedCancelCommList = [cancelComm, ...liveCommentaryList];
-    setLiveCommentaryList(updatedCancelCommList);
-    broadcastMatchState({
-      status: finalStatus,
-      isLocked: true,
-      isFinalized: true,
-      finalizedAt: Date.now(),
-      result: finalResultText,
-      liveCommentaryList: updatedCancelCommList,
-    });
-
-    // 3. Reset and navigate back
-    setCancelMatchModalVisible(false);
-    setCustomCancelReasonText('');
-    setSelectedCancelReasonId('rain_wet_outfield');
-
-    showAppToast(
-      willApplyDLS ? `🏆 Match Decided via DLS: ${finalResultText}` : `⛔ Match Abandoned (${baseReason})`,
-      willApplyDLS ? '🏆' : '⛔',
-      'warning'
-    );
-    setActiveTab('matches');
-    setNavHistory(['matches']);
   };
 
   // Open Detailed Performance & Wagon Wheel for a Clicked Batter
@@ -34445,7 +34469,7 @@ function CricketAddaMain() {
                     setScorerActionsModalVisible(false);
                     setTimeout(() => {
                       setCancelMatchModalVisible(true);
-                    }, 50);
+                    }, 220);
                   }}
                   style={{
                     flexDirection: 'row',
@@ -35520,7 +35544,13 @@ function CricketAddaMain() {
       </Modal>
 
       {/* MODAL 5.95: CANCEL / ABANDON MATCH MODAL WITH REASONS */}
-      <Modal visible={cancelMatchModalVisible} transparent animationType="fade" statusBarTranslucent={true}>
+      <Modal
+        visible={cancelMatchModalVisible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent={true}
+        onRequestClose={() => setCancelMatchModalVisible(false)}
+      >
         <View style={[styles.modalOverlay, { paddingTop: topInset + 12, paddingBottom: bottomInset + 12 }]}>
           <View style={[styles.modalCard, { width: Math.min(width - 16, 420), maxHeight: Math.min(safeModalCardMaxHeight, 520), padding: 18, backgroundColor: '#090d16', borderColor: '#ef4444', borderWidth: 2 }]}>
             <ScrollView showsVerticalScrollIndicator={false}>
