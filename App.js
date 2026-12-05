@@ -8832,9 +8832,31 @@ function CricketAddaMain() {
               hasChanges = true;
               return;
             }
-            // Accept Cloud RTDB state as Single Source of Truth
-            next[mId] = { ...existing, ...mData };
-            hasChanges = true;
+            // Accept Cloud RTDB state as Single Source of Truth, but never let stale 'live' cloud echo revert local finalization/abandonment
+            const isLocalFinalized = Boolean(
+              existing.status === 'abandoned' ||
+              existing.status === 'completed' ||
+              existing.status === 'finished' ||
+              existing.isLocked ||
+              existing.isFinalized ||
+              Boolean(existing.cancelReason)
+            );
+            const isCloudFinalized = Boolean(
+              mData.status === 'abandoned' ||
+              mData.status === 'completed' ||
+              mData.status === 'finished' ||
+              mData.isLocked ||
+              mData.isFinalized ||
+              Boolean(mData.cancelReason)
+            );
+            const localFinalTs = Number(existing.finalizedAt || existing.lastUpdatedAt || existing.lastActionTimestamp || 0);
+            const cloudFinalTs = Number(mData.finalizedAt || mData.lastUpdatedAt || mData.lastActionTimestamp || 0);
+            if (isLocalFinalized && !isCloudFinalized && cloudFinalTs <= localFinalTs) {
+              next[mId] = existing;
+            } else {
+              next[mId] = { ...existing, ...mData };
+              hasChanges = true;
+            }
 
             // Synchronize active match screen instantly if this match is open.
             // Accepts authoritative cloud sync if:

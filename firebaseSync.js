@@ -791,17 +791,23 @@ export async function transferScorerDutyAtomic(matchId, scorerData) {
 /**
  * Concurrency-safe atomic match metadata update (guarantees derived totals are never stored)
  */
+const stripUndefinedForFirebase = (obj) => {
+  if (!obj || typeof obj !== 'object') return obj;
+  return JSON.parse(JSON.stringify(obj));
+};
+
 export async function updateMatchMetaAtomic(matchId, updates) {
   if (!isFirebaseConfigured() || !matchId || !updates) return false;
   try {
     const db = getFirebaseDb();
     const id = String(matchId).trim();
-    const sanitizedUpdates = { ...updates, lastSyncedAt: Date.now() };
+    const sanitizedUpdates = stripUndefinedForFirebase({ ...updates, lastSyncedAt: Date.now() });
     delete sanitizedUpdates.liveRuns;
     delete sanitizedUpdates.liveBalls;
     delete sanitizedUpdates.liveWickets;
     delete sanitizedUpdates.liveOvers;
     delete sanitizedUpdates.scoringHistory;
+    delete sanitizedUpdates.balls;
     await update(ref(db, `matches/${id}`), sanitizedUpdates);
     return true;
   } catch (e) {
@@ -823,18 +829,20 @@ export async function syncMatchToFirebaseDirect(matchId, matchState) {
       return false;
     }
 
-    // Strip derived totals so we NEVER overwrite pure source of truth
-    const payload = { ...matchState, lastSyncedAt: Date.now() };
-    delete payload.liveRuns;
-    delete payload.liveBalls;
-    delete payload.liveWickets;
-    delete payload.liveOvers;
-    delete payload.scoringHistory; // Deliveries live under /balls
+    // Strip derived totals & undefined values (Firebase update() rejects undefined!)
+    const rawPayload = { ...matchState, lastSyncedAt: Date.now() };
+    delete rawPayload.liveRuns;
+    delete rawPayload.liveBalls;
+    delete rawPayload.liveWickets;
+    delete rawPayload.liveOvers;
+    delete rawPayload.scoringHistory; // Deliveries live under /balls
+    delete rawPayload.balls; // Deliveries live under matches/{id}/balls via atomic push
 
-    // Explicitly nullify celebrationEvent if not present so stale celebrations (like No Ball) never linger
-    if (payload.celebrationEvent === undefined) {
-      payload.celebrationEvent = null;
+    if (rawPayload.celebrationEvent === undefined) {
+      rawPayload.celebrationEvent = null;
     }
+
+    const payload = stripUndefinedForFirebase(rawPayload);
 
     await update(ref(db, `matches/${id}`), payload);
     return true;
@@ -853,13 +861,14 @@ export async function syncMatchesDbToFirebaseDirect(matchesDb) {
     const updates = {};
     Object.entries(matchesDb).forEach(([mId, mData]) => {
       if (mData && !deletedMatches.has(mId)) {
-        const payload = { ...mData, lastSyncedAt: Date.now() };
-        delete payload.liveRuns;
-        delete payload.liveBalls;
-        delete payload.liveWickets;
-        delete payload.liveOvers;
-        delete payload.scoringHistory;
-        updates[`matches/${mId}`] = payload;
+        const rawPayload = { ...mData, lastSyncedAt: Date.now() };
+        delete rawPayload.liveRuns;
+        delete rawPayload.liveBalls;
+        delete rawPayload.liveWickets;
+        delete rawPayload.liveOvers;
+        delete rawPayload.scoringHistory;
+        delete rawPayload.balls;
+        updates[`matches/${mId}`] = stripUndefinedForFirebase(rawPayload);
       }
     });
 
