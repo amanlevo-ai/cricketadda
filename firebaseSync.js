@@ -507,13 +507,21 @@ export function enrichMatchWithDerivedState(rawMatch) {
     innings1: {
       ...(rawMatch.innings1 || {}),
       ...derived.innings1,
+      team: (rawMatch.innings1?.team && !/^team\s*[12ab]$/i.test(String(rawMatch.innings1.team).trim()))
+        ? rawMatch.innings1.team
+        : derived.innings1.team,
     },
     innings2: {
       ...(rawMatch.innings2 || {}),
       ...derived.innings2,
+      team: (rawMatch.innings2?.team && !/^team\s*[12ab]$/i.test(String(rawMatch.innings2.team).trim()))
+        ? rawMatch.innings2.team
+        : derived.innings2.team,
     },
     equation: derived.equation || rawMatch.equation,
-    result: derived.matchResult || rawMatch.result,
+    result: rawMatch.status === 'abandoned'
+      ? (rawMatch.result || (rawMatch.cancelReason ? `⛔ Match Abandoned due to ${rawMatch.cancelReason} (No Result)` : '⛔ Match Abandoned (No Result)'))
+      : (derived.matchResult || rawMatch.result),
   };
 }
 

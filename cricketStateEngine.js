@@ -675,6 +675,73 @@ export function deriveMatchStateFromDeliveries(deliveries = [], matchMeta = {}) 
     return [];
   };
 
+  const isGenericTeamLabel = name => {
+    if (!name || typeof name !== 'string') return true;
+    const clean = name.trim().toLowerCase();
+    return (
+      !clean ||
+      clean === 'team 1' ||
+      clean === 'team 2' ||
+      clean === 'team a' ||
+      clean === 'team b' ||
+      clean === 'team1' ||
+      clean === 'team2' ||
+      clean === 'unknown team' ||
+      clean === 'opponent' ||
+      clean === 'opponent team'
+    );
+  };
+
+  const getTeamLabel = v => {
+    if (!v) return '';
+    if (typeof v === 'string') return v.trim();
+    if (typeof v === 'object') return String(v.name || v.teamName || '').trim();
+    return '';
+  };
+
+  const titleParts = (() => {
+    const rawTitle = matchMeta?.title || matchMeta?.match?.title || '';
+    if (!rawTitle || typeof rawTitle !== 'string') return [];
+    const parts = rawTitle.split(/\s+vs\.?\s+/i).map(s => s.trim()).filter(Boolean);
+    return parts.length >= 2 ? [parts[0], parts[1]] : [];
+  })();
+
+  const safeDeliveries = Array.isArray(deliveries) ? deliveries : [];
+  const delivInn1Team = safeDeliveries.find(d => d && (!d.innings || Number(d.innings) === 1) && !isGenericTeamLabel(d.team))?.team || '';
+  const delivInn2Team = safeDeliveries.find(d => d && Number(d.innings) === 2 && !isGenericTeamLabel(d.team))?.team || '';
+
+  const resolvedTeam1 = [
+    matchMeta.innings1?.team,
+    matchMeta.firstInningsSummary?.team,
+    matchMeta.team1Name,
+    currentInnings === 1 ? matchMeta.battingTeamName : matchMeta.bowlingTeamName,
+    delivInn1Team,
+    matchMeta.teamA,
+    matchMeta.match?.teamA,
+    matchMeta.myTeam,
+    titleParts[0],
+  ].map(getTeamLabel).find(n => !isGenericTeamLabel(n)) || 'Team 1';
+
+  const resolvedTeam2 = [
+    matchMeta.innings2?.team,
+    matchMeta.firstInningsSummary?.oppTeam,
+    matchMeta.team2Name,
+    currentInnings === 2 ? matchMeta.battingTeamName : matchMeta.bowlingTeamName,
+    delivInn2Team,
+    matchMeta.teamB,
+    matchMeta.match?.teamB,
+    matchMeta.opponentTeam,
+    titleParts[1],
+  ].map(getTeamLabel).find(n => !isGenericTeamLabel(n) && n.toLowerCase() !== resolvedTeam1.toLowerCase()) ||
+    [
+      matchMeta.teamA,
+      matchMeta.teamB,
+      matchMeta.match?.teamA,
+      matchMeta.match?.teamB,
+      ...titleParts,
+    ].map(getTeamLabel).find(n => !isGenericTeamLabel(n) && n.toLowerCase() !== resolvedTeam1.toLowerCase()) ||
+    'Team 2';
+
   const inn1Meta = {
     ...matchMeta,
     battingSquad: toSafeSquad(matchMeta.team1Squad || matchMeta.battingSquad || matchMeta.innings1?.batting),
@@ -714,13 +781,13 @@ export function deriveMatchStateFromDeliveries(deliveries = [], matchMeta = {}) 
 
     if (inn2.runs >= target) {
       const wktsLeft = 10 - inn2.wickets;
-      matchResult = `${matchMeta.team2Name || 'Team 2'} won by ${wktsLeft} wicket${wktsLeft === 1 ? '' : 's'}`;
+      matchResult = `${resolvedTeam2} won by ${wktsLeft} wicket${wktsLeft === 1 ? '' : 's'}`;
     } else if (inn2.balls >= maxBalls || inn2.wickets >= 10) {
       if (inn2.runs === inn1.runs) {
         matchResult = 'Match Tied';
       } else {
         const runDiff = inn1.runs - inn2.runs;
-        matchResult = `${matchMeta.team1Name || 'Team 1'} won by ${runDiff} run${runDiff === 1 ? '' : 's'}`;
+        matchResult = `${resolvedTeam1} won by ${runDiff} run${runDiff === 1 ? '' : 's'}`;
       }
     }
   }
@@ -747,9 +814,9 @@ export function deriveMatchStateFromDeliveries(deliveries = [], matchMeta = {}) 
     innings1: {
       ...inn1,
       maxOvers,
-      team: matchMeta.team1Name || matchMeta.innings1?.team || 'Team 1',
-      flag: matchMeta.team1Flag || matchMeta.innings1?.flag || '🦁',
-      logoUri: matchMeta.team1Logo || matchMeta.innings1?.logoUri || null,
+      team: resolvedTeam1,
+      flag: matchMeta.team1Flag || matchMeta.innings1?.flag || matchMeta.flagA || '🦁',
+      logoUri: matchMeta.team1Logo || matchMeta.innings1?.logoUri || matchMeta.logoA || null,
     },
     innings2: {
       ...inn2,
@@ -759,9 +826,9 @@ export function deriveMatchStateFromDeliveries(deliveries = [], matchMeta = {}) 
       ballsRemaining,
       rrr,
       result: matchResult,
-      team: matchMeta.team2Name || matchMeta.innings2?.team || 'Team 2',
-      flag: matchMeta.team2Flag || matchMeta.innings2?.flag || '⚔️',
-      logoUri: matchMeta.team2Logo || matchMeta.innings2?.logoUri || null,
+      team: resolvedTeam2,
+      flag: matchMeta.team2Flag || matchMeta.innings2?.flag || matchMeta.flagB || '⚔️',
+      logoUri: matchMeta.team2Logo || matchMeta.innings2?.logoUri || matchMeta.logoB || null,
     },
     matchResult,
     totalDeliveries: (deliveries || []).length,

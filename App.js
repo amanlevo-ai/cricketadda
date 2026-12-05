@@ -5232,13 +5232,37 @@ const EMPTY_MATCH_TEMPLATE = {
 
 const isMatchLive = (m) => {
   if (!m) return false;
-  if (m.status === 'completed' || m.status === 'abandoned' || m.status === 'finished') return false;
+  if (
+    m.status === 'completed' ||
+    m.status === 'abandoned' ||
+    m.status === 'finished' ||
+    m.match?.status === 'completed' ||
+    m.match?.status === 'abandoned' ||
+    m.match?.status === 'finished' ||
+    m.isLocked ||
+    m.isFinalized ||
+    Boolean(m.cancelReason)
+  ) {
+    return false;
+  }
   if (m.status === 'live' || m.status === 'in_progress') return true;
   // If status was temporarily tagged 'setup' or omitted, but match has teams/innings created, it is active live!
   if (m.teamA || m.team1?.name || m.innings1?.team) return true;
   return false;
 };
-const isMatchCompleted = (m) => Boolean(m && (m.status === 'completed' || m.status === 'abandoned' || m.status === 'finished'));
+const isMatchCompleted = (m) => Boolean(
+  m && (
+    m.status === 'completed' ||
+    m.status === 'abandoned' ||
+    m.status === 'finished' ||
+    m.match?.status === 'completed' ||
+    m.match?.status === 'abandoned' ||
+    m.match?.status === 'finished' ||
+    m.isFinalized ||
+    m.isLocked ||
+    Boolean(m.cancelReason)
+  )
+);
 
 let isSplashDismissedInSession = false;
 
@@ -7713,14 +7737,19 @@ function CricketAddaMain() {
               setScorecardInning(activeInningNum);
 
               if (isInn2 && inn1) {
+                const bootPair = resolveMatchTeamNames(
+                  mObj,
+                  !isGenericTeamName(inn1.team) ? inn1.team : '',
+                  !isGenericTeamName(inn2.team) ? inn2.team : ''
+                );
                 const fSummary = mObj.firstInningsSummary || {
-                  team: inn1.team || mObj.teamA || 'Team 1',
+                  team: bootPair.team1,
                   flag: inn1.flag || mObj.flagA || '🦁',
                   runs: Number(inn1.runs) || 0,
                   wickets: Number(inn1.wickets) || 0,
                   overs: String(inn1.overs || '20.0'),
                   target: Number(inn2.target) || (Number(inn1.runs || 0) + 1),
-                  oppTeam: inn2.team || mObj.teamB || (mObj.teamA === inn1.team ? mObj.teamB : mObj.teamA),
+                  oppTeam: bootPair.team2,
                   batting: inn1.batting || [],
                   bowling: inn1.bowling || [],
                   extras: inn1.extras || '0 (b 0, lb 0, w 0, nb 0)',
@@ -10750,6 +10779,10 @@ function CricketAddaMain() {
         teamB: teamBName,
         flagA: teamAFlag,
         flagB: teamBFlag,
+        status: customPayload.status || currentMatchInDb.status || match?.status || 'live',
+        ...(customPayload.isLocked !== undefined ? { isLocked: customPayload.isLocked } : (currentMatchInDb.isLocked !== undefined ? { isLocked: currentMatchInDb.isLocked } : {})),
+        ...(customPayload.isFinalized !== undefined ? { isFinalized: customPayload.isFinalized } : (currentMatchInDb.isFinalized !== undefined ? { isFinalized: currentMatchInDb.isFinalized } : {})),
+        ...(customPayload.result !== undefined ? { result: customPayload.result } : (currentMatchInDb.result !== undefined ? { result: currentMatchInDb.result } : {})),
         format: match?.format || currentMatchInDb.format || 'T20',
         totalOvers: match?.totalOvers || match?.overs || currentMatchInDb.totalOvers || 20,
         venue: match?.venue || currentMatchInDb.venue || '',
@@ -10788,18 +10821,28 @@ function CricketAddaMain() {
       currentStriker: customPayload.currentStriker || (match && match.currentStriker) || striker,
       currentNonStriker: customPayload.currentNonStriker || (match && match.currentNonStriker) || nonStriker,
       currentBowler: customPayload.currentBowler || (match && match.currentBowler) || bowler,
-      innings1: customPayload.innings1 || currentMatchInDb.innings1 || {
+      innings1: customPayload.innings1 || (currentMatchInDb.innings1 && !isGenericTeamName(currentMatchInDb.innings1.team) ? currentMatchInDb.innings1 : {
+        ...(currentMatchInDb.innings1 || {}),
+        team: !isGenericTeamName(currentMatchInDb.innings1?.team)
+          ? currentMatchInDb.innings1.team
+          : ((currentInnings === 1 ? battingTeamName : bowlingTeamName) || teamAName),
+        flag: currentMatchInDb.innings1?.flag || teamAFlag,
         runs: payloadInnings === 1 ? payloadRuns : 0,
         wickets: payloadInnings === 1 ? payloadWkts : 0,
         overs: payloadInnings === 1 ? payloadOvers : '0.0',
         balls: payloadInnings === 1 ? payloadBalls : 0,
-      },
-      innings2: customPayload.innings2 || currentMatchInDb.innings2 || {
+      }),
+      innings2: customPayload.innings2 || (currentMatchInDb.innings2 && !isGenericTeamName(currentMatchInDb.innings2.team) ? currentMatchInDb.innings2 : {
+        ...(currentMatchInDb.innings2 || {}),
+        team: !isGenericTeamName(currentMatchInDb.innings2?.team)
+          ? currentMatchInDb.innings2.team
+          : ((currentInnings === 2 ? battingTeamName : bowlingTeamName) || teamBName),
+        flag: currentMatchInDb.innings2?.flag || teamBFlag,
         runs: payloadInnings === 2 ? payloadRuns : 0,
         wickets: payloadInnings === 2 ? payloadWkts : 0,
         overs: payloadInnings === 2 ? payloadOvers : '0.0',
         balls: payloadInnings === 2 ? payloadBalls : 0,
-      },
+      }),
       celebrationEvent: customPayload.celebrationEvent !== undefined ? customPayload.celebrationEvent : null,
       ...customPayload,
     };
@@ -11767,8 +11810,17 @@ function CricketAddaMain() {
     if (!lm) return null;
     const isCur = lm.id === activeMatchId;
 
-    const teamAName = lm.teamA || lm.match?.teamA || lm.innings1?.team || '';
-    const teamBName = lm.teamB || lm.match?.teamB || lm.innings2?.team || '';
+    const cardPair = resolveMatchTeamNames(
+      lm,
+      !isGenericTeamName(lm.innings1?.team) ? lm.innings1.team : '',
+      !isGenericTeamName(lm.innings2?.team) ? lm.innings2.team : ''
+    );
+    const teamAName = !isGenericTeamName(lm.teamA)
+      ? lm.teamA
+      : (!isGenericTeamName(lm.match?.teamA) ? lm.match.teamA : cardPair.team1);
+    const teamBName = !isGenericTeamName(lm.teamB)
+      ? lm.teamB
+      : (!isGenericTeamName(lm.match?.teamB) ? lm.match.teamB : cardPair.team2);
 
     const inn1 = lm.innings1;
     const inn2 = lm.innings2;
@@ -11798,12 +11850,12 @@ function CricketAddaMain() {
       : (derivedLm ? derivedLm.currentInnings : (lm.currentInnings || lm.liveState?.currentInnings || (inn2 && inn2.runs !== undefined && inn2.runs > 0 ? 2 : 1)));
 
     // Identify which team batted in 1st innings
-    const team1BatName = inn1?.team || teamAName;
+    const team1BatName = (!isGenericTeamName(inn1?.team) ? inn1.team : '') || teamAName;
     const isTeamABatting1st = (teamAName === team1BatName);
 
     // Active batting team name
     const activeBattingTeamName = curInn === 2
-      ? (inn2?.team || (isTeamABatting1st ? teamBName : teamAName))
+      ? ((!isGenericTeamName(inn2?.team) ? inn2.team : '') || (isTeamABatting1st ? teamBName : teamAName))
       : team1BatName;
 
     // Batting score resolution: 100% anchored to derived deliveries if available
@@ -16070,8 +16122,13 @@ function CricketAddaMain() {
           setCurrentInnings(isInn2 ? 2 : 1);
         }
         if (isInn2 && inn1) {
+          const openPair = resolveMatchTeamNames(
+            targetMatch,
+            !isGenericTeamName(inn1.team) ? inn1.team : '',
+            !isGenericTeamName(inn2.team) ? inn2.team : ''
+          );
           setFirstInningsSummary(targetMatch.firstInningsSummary || {
-            team: inn1.team || targetMatch.teamA || 'Team 1',
+            team: openPair.team1,
             flag: inn1.flag || targetMatch.flagA || '🦁',
             runs: Number(inn1.runs) || 0,
             wickets: Number(inn1.wickets) || 0,
@@ -16098,8 +16155,19 @@ function CricketAddaMain() {
   const deriveCommentaryFromDeliveries = (deliveries, matchObj) => {
     if (!Array.isArray(deliveries) || deliveries.length === 0) return [];
 
-    const team1Name = matchObj?.innings1?.team || matchObj?.teamA || matchObj?.team1Name || '';
-    const team2Name = matchObj?.innings2?.team || matchObj?.teamB || matchObj?.team2Name || '';
+    const commPair = resolveMatchTeamNames(
+      matchObj || {},
+      !isGenericTeamName(matchObj?.innings1?.team) ? matchObj.innings1.team : '',
+      !isGenericTeamName(matchObj?.innings2?.team) ? matchObj.innings2.team : ''
+    );
+    const team1Name = (!isGenericTeamName(matchObj?.innings1?.team) ? matchObj.innings1.team : '') ||
+      (!isGenericTeamName(matchObj?.teamA) ? matchObj.teamA : '') ||
+      (!isGenericTeamName(matchObj?.team1Name) ? matchObj.team1Name : '') ||
+      commPair.team1;
+    const team2Name = (!isGenericTeamName(matchObj?.innings2?.team) ? matchObj.innings2.team : '') ||
+      (!isGenericTeamName(matchObj?.teamB) ? matchObj.teamB : '') ||
+      (!isGenericTeamName(matchObj?.team2Name) ? matchObj.team2Name : '') ||
+      commPair.team2;
 
     // 1. Partition deliveries strictly by innings to prevent bleed across innings
     let inn1Deliveries = deliveries.filter(d => {
@@ -16430,10 +16498,12 @@ function CricketAddaMain() {
         {
           ...currentMatchData,
           title: currentMatchData?.title || match?.title,
+          teamA: !isGenericTeamName(currentMatchData?.teamA) ? currentMatchData.teamA : match?.teamA,
+          teamB: !isGenericTeamName(currentMatchData?.teamB) ? currentMatchData.teamB : match?.teamB,
           firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
         },
-        currentMatchData?.innings1?.team || '',
-        currentMatchData?.innings2?.team || battingTeamName || ''
+        !isGenericTeamName(currentMatchData?.innings1?.team) ? currentMatchData.innings1.team : '',
+        !isGenericTeamName(currentMatchData?.innings2?.team) ? currentMatchData.innings2.team : (!isGenericTeamName(battingTeamName) && currentInnings === 2 ? battingTeamName : '')
       );
       const inn1Team = cancelPair.team1;
       const inn2Team = cancelPair.team2;
@@ -16456,6 +16526,9 @@ function CricketAddaMain() {
         ? `${dls.verdictText} (${baseReason})`
         : `⛔ Match Abandoned due to ${baseReason} (No Result)`;
       const finalizedAt = Date.now();
+      lastLocalActionTimeRef.current = finalizedAt;
+      localMatchVersionRef.current = (localMatchVersionRef.current || 0) + 1;
+      const cancelVersion = localMatchVersionRef.current;
 
       // Close modal & reset inputs first to avoid Android Modal overlay lock
       setCancelMatchModalVisible(false);
@@ -16463,58 +16536,7 @@ function CricketAddaMain() {
       setSelectedCancelReasonId('rain_wet_outfield');
       setMatchResultText(finalResultText);
 
-      // 1. Update matches database & active match state
-      const cur = matchesDb[activeMatchId] || {};
-      const updatedMatch = {
-        ...cur,
-        status: finalStatus,
-        isLocked: true,
-        isFinalized: true,
-        isPendingEndMatch: false,
-        finalizedAt,
-        result: finalResultText,
-        cancelReason: baseReason,
-        dlsApplied: willApplyDLS,
-        dlsParScore: dls.isApplicable ? dls.parScore : null,
-        cancelledAt: `${oversStr} ov`,
-        innings1: {
-          ...(cur.innings1 || {}),
-          runs: currentInnings === 1 ? liveRuns : (firstInningsSummary ? firstInningsSummary.runs : (cur.innings1?.runs || liveRuns)),
-          wickets: currentInnings === 1 ? liveWickets : (firstInningsSummary ? firstInningsSummary.wickets : (cur.innings1?.wickets || liveWickets)),
-          overs: currentInnings === 1 ? oversStr : (firstInningsSummary ? firstInningsSummary.overs : (cur.innings1?.overs || oversStr)),
-        },
-        innings2: {
-          ...(cur.innings2 || {}),
-          runs: currentInnings === 2 ? liveRuns : (cur.innings2?.runs || 0),
-          wickets: currentInnings === 2 ? liveWickets : (cur.innings2?.wickets || 0),
-          overs: currentInnings === 2 ? oversStr : (cur.innings2?.overs || '0.0'),
-        },
-        lastUpdatedAt: finalizedAt,
-      };
-
-      setMatch(prev => ({
-        ...prev,
-        status: finalStatus,
-        isLocked: true,
-        isFinalized: true,
-        isPendingEndMatch: false,
-        finalizedAt,
-        result: finalResultText,
-      }));
-
-      setMatchesDb(prev => {
-        const nextDb = { ...prev, [activeMatchId]: updatedMatch };
-        AsyncStorage.setItem(STORAGE_KEYS.MATCHES_DB, JSON.stringify(nextDb)).catch(() => {});
-        return nextDb;
-      });
-
-      setActiveScoringSessionMatchId(prev => (prev === activeMatchId ? null : prev));
-
-      if (isFirebaseConfigured()) {
-        syncMatchToFirebaseDirect(activeMatchId, updatedMatch).catch(() => {});
-      }
-
-      // 2. Append commentary
+      // Build cancellation commentary
       const commSummary = willApplyDLS
         ? `🏆 MATCH DECIDED BY DLS METHOD (${oversStr} ov) • ${finalResultText} • DLS Par: ${dls.parScore}, Actual: ${liveRuns}/${liveWickets}`
         : `⛔ MATCH ABANDONED (${oversStr} ov) • ${finalResultText}`;
@@ -16527,15 +16549,117 @@ function CricketAddaMain() {
       };
       const updatedCancelCommList = [cancelComm, ...liveCommentaryList];
       setLiveCommentaryList(updatedCancelCommList);
-      broadcastMatchState({
+
+      // 1. Update matches database & active match state (single authoritative payload preserving team names)
+      const cur = matchesDb[activeMatchId] || {};
+      const resolvedTeamA = !isGenericTeamName(cur.teamA)
+        ? cur.teamA
+        : (!isGenericTeamName(match?.teamA) ? match.teamA : inn1Team);
+      const resolvedTeamB = !isGenericTeamName(cur.teamB)
+        ? cur.teamB
+        : (!isGenericTeamName(match?.teamB) ? match.teamB : inn2Team);
+      const resolvedTitle = `${resolvedTeamA} vs ${resolvedTeamB}`;
+
+      const finalizedInn1 = {
+        ...(cur.innings1 || {}),
+        team: inn1Team,
+        flag: cur.innings1?.flag || cur.flagA || match?.flagA || '🦁',
+        runs: currentInnings === 1 ? liveRuns : (firstInningsSummary ? firstInningsSummary.runs : (cur.innings1?.runs || liveRuns)),
+        wickets: currentInnings === 1 ? liveWickets : (firstInningsSummary ? firstInningsSummary.wickets : (cur.innings1?.wickets || liveWickets)),
+        overs: currentInnings === 1 ? oversStr : (firstInningsSummary ? firstInningsSummary.overs : (cur.innings1?.overs || oversStr)),
+      };
+      const finalizedInn2 = {
+        ...(cur.innings2 || {}),
+        team: inn2Team,
+        flag: cur.innings2?.flag || cur.flagB || match?.flagB || '⚔️',
+        runs: currentInnings === 2 ? liveRuns : (cur.innings2?.runs || 0),
+        wickets: currentInnings === 2 ? liveWickets : (cur.innings2?.wickets || 0),
+        overs: currentInnings === 2 ? oversStr : (cur.innings2?.overs || '0.0'),
+      };
+
+      const updatedMatch = {
+        ...cur,
+        id: activeMatchId,
+        title: resolvedTitle,
+        teamA: resolvedTeamA,
+        teamB: resolvedTeamB,
+        flagA: cur.flagA || finalizedInn1.flag,
+        flagB: cur.flagB || finalizedInn2.flag,
         status: finalStatus,
         isLocked: true,
         isFinalized: true,
         isPendingEndMatch: false,
         finalizedAt,
         result: finalResultText,
+        cancelReason: baseReason,
+        dlsApplied: willApplyDLS,
+        dlsParScore: dls.isApplicable ? dls.parScore : null,
+        cancelledAt: `${oversStr} ov`,
+        currentInnings,
+        innings1: finalizedInn1,
+        innings2: finalizedInn2,
         liveCommentaryList: updatedCancelCommList,
+        senderClientId: clientIdRef?.current || '',
+        lastActionTimestamp: finalizedAt,
+        matchVersion: cancelVersion,
+        lastUpdatedAt: finalizedAt,
+        match: {
+          ...(cur.match || {}),
+          title: resolvedTitle,
+          teamA: resolvedTeamA,
+          teamB: resolvedTeamB,
+          status: finalStatus,
+          isLocked: true,
+          isFinalized: true,
+          isPendingEndMatch: false,
+          finalizedAt,
+          result: finalResultText,
+          cancelReason: baseReason,
+          lastActionTimestamp: finalizedAt,
+          matchVersion: cancelVersion,
+          lastUpdatedAt: finalizedAt,
+        },
+        liveState: {
+          ...(cur.liveState || {}),
+          status: finalStatus,
+          isLocked: true,
+          isFinalized: true,
+          result: finalResultText,
+          currentInnings,
+          liveRuns,
+          liveWickets,
+          liveBalls,
+          oversStr,
+        },
+      };
+
+      setMatch(prev => ({
+        ...prev,
+        title: resolvedTitle,
+        teamA: resolvedTeamA,
+        teamB: resolvedTeamB,
+        status: finalStatus,
+        isLocked: true,
+        isFinalized: true,
+        isPendingEndMatch: false,
+        finalizedAt,
+        result: finalResultText,
+        cancelReason: baseReason,
+        innings1: finalizedInn1,
+        innings2: finalizedInn2,
+      }));
+
+      setMatchesDb(prev => {
+        const nextDb = { ...prev, [activeMatchId]: updatedMatch };
+        AsyncStorage.setItem(STORAGE_KEYS.MATCHES_DB, JSON.stringify(nextDb)).catch(() => {});
+        return nextDb;
       });
+
+      setActiveScoringSessionMatchId(prev => (prev === activeMatchId ? null : prev));
+
+      if (isFirebaseConfigured()) {
+        syncMatchToFirebase(activeMatchId, updatedMatch).catch(() => {});
+      }
 
       // 3. Notify & navigate back cleanly
       showAppToast(
@@ -20911,14 +21035,19 @@ function CricketAddaMain() {
 
     // 1. Properly set firstInningsSummary when in 2nd inning
     if (isInn2 && inn1) {
+      const scorePair = resolveMatchTeamNames(
+        targetMatch,
+        !isGenericTeamName(inn1.team) ? inn1.team : '',
+        !isGenericTeamName(inn2.team) ? inn2.team : ''
+      );
       const fSummary = targetMatch.firstInningsSummary || {
-        team: inn1.team || targetMatch.teamA || 'Royals XI',
+        team: scorePair.team1,
         flag: inn1.flag || targetMatch.flagA || '🦁',
         runs: Number(inn1.runs) || 0,
         wickets: Number(inn1.wickets) || 0,
         overs: String(inn1.overs || '20.0'),
         target: Number(inn2.target) || (Number(inn1.runs || 0) + 1),
-        oppTeam: inn2.team || targetMatch.teamB || (targetMatch.teamA === inn1.team ? targetMatch.teamB : targetMatch.teamA),
+        oppTeam: scorePair.team2,
         batting: inn1.batting || [],
         bowling: inn1.bowling || [],
         extras: inn1.extras || '0 (b 0, lb 0, w 0, nb 0)',
@@ -20968,25 +21097,32 @@ function CricketAddaMain() {
     const initialNonStriker = derivedMatch.activeScore.currentNonStriker || targetMatch.currentNonStriker || targetMatch.liveState?.currentNonStriker || notOutBatters[1]?.name || (activeBatting[1] ? activeBatting[1].name : activeBatting[0]?.name) || 'Non-Striker';
     const initialBowler = derivedMatch.activeScore.currentBowler || targetMatch.currentBowler || targetMatch.liveState?.currentBowler || activeInn.bowling?.[0]?.name || 'Opening Bowler';
 
-    setMatch(prev => ({
-      ...prev,
-      id: targetMatch.id || matchId,
-      title: targetMatch.title,
-      status: targetMatch.status || 'live',
-      teamA: targetMatch.teamA || inn1.team,
-      teamB: targetMatch.teamB || inn2.team,
-      flagA: targetMatch.flagA || inn1.flag,
-      flagB: targetMatch.flagB || inn2.flag,
-      logoA: targetMatch.logoA,
-      logoB: targetMatch.logoB,
-      overs: activeInn.maxOvers || targetMatch.innings1?.maxOvers || targetMatch.totalOvers || 20,
-      currentStriker: initialStriker,
-      currentNonStriker: initialNonStriker,
-      currentBowler: initialBowler,
-      previousBowler: activeInn.bowling?.[1]?.name || null,
-      lastOverBowler: null,
-      fieldingSquad: targetMatch.fieldingSquad || [],
-    }));
+    setMatch(prev => {
+      const pressPair = resolveMatchTeamNames(
+        targetMatch,
+        !isGenericTeamName(inn1.team) ? inn1.team : '',
+        !isGenericTeamName(inn2.team) ? inn2.team : ''
+      );
+      return {
+        ...prev,
+        id: targetMatch.id || matchId,
+        title: targetMatch.title || `${pressPair.team1} vs ${pressPair.team2}`,
+        status: targetMatch.status || 'live',
+        teamA: !isGenericTeamName(targetMatch.teamA) ? targetMatch.teamA : pressPair.team1,
+        teamB: !isGenericTeamName(targetMatch.teamB) ? targetMatch.teamB : pressPair.team2,
+        flagA: targetMatch.flagA || inn1.flag,
+        flagB: targetMatch.flagB || inn2.flag,
+        logoA: targetMatch.logoA,
+        logoB: targetMatch.logoB,
+        overs: activeInn.maxOvers || targetMatch.innings1?.maxOvers || targetMatch.totalOvers || 20,
+        currentStriker: initialStriker,
+        currentNonStriker: initialNonStriker,
+        currentBowler: initialBowler,
+        previousBowler: activeInn.bowling?.[1]?.name || null,
+        lastOverBowler: null,
+        fieldingSquad: targetMatch.fieldingSquad || [],
+      };
+    });
 
     navigateTo('scorer', matchId);
   };
@@ -25665,23 +25801,49 @@ function CricketAddaMain() {
                     flex: 1,
                     marginRight: 6,
                   }} numberOfLines={1}>
-                    {battingTeamName && bowlingTeamName ? `${battingTeamName} vs ${bowlingTeamName}` : (match?.title || 'LIVE MATCH')}
+                    {battingTeamName && bowlingTeamName ? `${battingTeamName} vs ${bowlingTeamName}` : (match?.title || 'MATCH')}
                   </Text>
-                  
-                  <View style={{
-                    backgroundColor: '#dc2626',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    paddingHorizontal: 6,
-                    paddingVertical: 2,
-                    borderRadius: 4,
-                  }}>
-                    <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#ffffff' }} />
-                    <Text style={{ color: '#ffffff', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.5 }}>
-                      LIVE
-                    </Text>
-                  </View>
+
+                  {isMatchOfficiallyEnded ? (
+                    <View style={{
+                      backgroundColor: (currentMatchData?.status === 'abandoned' || Boolean(currentMatchData?.cancelReason))
+                        ? 'rgba(245, 158, 11, 0.22)'
+                        : 'rgba(16, 185, 129, 0.22)',
+                      borderWidth: 1,
+                      borderColor: (currentMatchData?.status === 'abandoned' || Boolean(currentMatchData?.cancelReason))
+                        ? '#f59e0b'
+                        : '#10b981',
+                      paddingHorizontal: 6,
+                      paddingVertical: 2,
+                      borderRadius: 4,
+                    }}>
+                      <Text style={{
+                        color: (currentMatchData?.status === 'abandoned' || Boolean(currentMatchData?.cancelReason))
+                          ? '#fbbf24'
+                          : '#34d399',
+                        fontSize: 9.5,
+                        fontWeight: '900',
+                        letterSpacing: 0.5,
+                      }}>
+                        {(currentMatchData?.status === 'abandoned' || Boolean(currentMatchData?.cancelReason)) ? '⛔ ABANDONED' : '✓ ENDED'}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View style={{
+                      backgroundColor: '#dc2626',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      paddingHorizontal: 6,
+                      paddingVertical: 2,
+                      borderRadius: 4,
+                    }}>
+                      <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#ffffff' }} />
+                      <Text style={{ color: '#ffffff', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.5 }}>
+                        LIVE
+                      </Text>
+                    </View>
+                  )}
                 </View>
 
                 {/* 3. Match Options Menu Button */}
@@ -25985,10 +26147,30 @@ function CricketAddaMain() {
               }
               const iDisplayResult = formatMatchResultWithTeams(rawInlineResult || 'Match Completed!', iTeam1, iTeam2);
 
+              const isMatchAbandonedView = Boolean(
+                currentMatchData?.status === 'abandoned' ||
+                currentMatchData?.match?.status === 'abandoned' ||
+                Boolean(currentMatchData?.cancelReason)
+              );
+              const didInn2Bat = Boolean(
+                (currentMatchData?.currentInnings || currentInnings) === 2 ||
+                (inn2ScorecardData?.batting && inn2ScorecardData.batting.length > 0) ||
+                (inn2ScorecardData?.runs > 0)
+              );
+              const inn1EndedRuns = (currentInnings === 1 && !didInn2Bat)
+                ? liveRuns
+                : (firstInningsSummary ? firstInningsSummary.runs : (inn1ScorecardData?.runs ?? 0));
+              const inn1EndedWkts = (currentInnings === 1 && !didInn2Bat)
+                ? liveWickets
+                : (firstInningsSummary ? firstInningsSummary.wickets : (inn1ScorecardData?.wickets ?? 0));
+              const inn1EndedOvers = (currentInnings === 1 && !didInn2Bat)
+                ? oversStr
+                : (firstInningsSummary ? firstInningsSummary.overs : (inn1ScorecardData?.overs || '0.0'));
+
               return (
                 <View style={{
                   backgroundColor: '#071526',
-                  borderColor: isMatchOfficiallyEnded ? '#10b981' : '#0284c7',
+                  borderColor: isMatchAbandonedView ? '#f59e0b' : (isMatchOfficiallyEnded ? '#10b981' : '#0284c7'),
                   borderWidth: 1.8,
                   borderRadius: 16,
                   padding: 18,
@@ -26000,18 +26182,27 @@ function CricketAddaMain() {
                   elevation: 6,
                 }}>
                   <View style={{ alignItems: 'center', marginBottom: 12 }}>
-                    <Text style={{ fontSize: 36, marginBottom: 4 }}>🏆</Text>
+                    <Text style={{ fontSize: 36, marginBottom: 4 }}>{isMatchAbandonedView ? '⛔' : '🏆'}</Text>
                     <View style={{
-                      backgroundColor: isMatchOfficiallyEnded ? 'rgba(16, 185, 129, 0.2)' : 'rgba(2, 132, 199, 0.25)',
+                      backgroundColor: isMatchAbandonedView
+                        ? 'rgba(245, 158, 11, 0.2)'
+                        : (isMatchOfficiallyEnded ? 'rgba(16, 185, 129, 0.2)' : 'rgba(2, 132, 199, 0.25)'),
                       borderWidth: 1,
-                      borderColor: isMatchOfficiallyEnded ? '#34d399' : '#38bdf8',
+                      borderColor: isMatchAbandonedView ? '#f59e0b' : (isMatchOfficiallyEnded ? '#34d399' : '#38bdf8'),
                       paddingHorizontal: 14,
                       paddingVertical: 4.5,
                       borderRadius: 20,
                       marginBottom: 8,
                     }}>
-                      <Text style={{ color: isMatchOfficiallyEnded ? '#34d399' : '#38bdf8', fontSize: 12, fontWeight: '900', letterSpacing: 0.7 }}>
-                        {isMatchOfficiallyEnded ? 'MATCH ENDED • LOCKED 🔒' : '2ND INNINGS FINISHED'}
+                      <Text style={{
+                        color: isMatchAbandonedView ? '#fbbf24' : (isMatchOfficiallyEnded ? '#34d399' : '#38bdf8'),
+                        fontSize: 12,
+                        fontWeight: '900',
+                        letterSpacing: 0.7,
+                      }}>
+                        {isMatchAbandonedView
+                          ? 'MATCH ABANDONED • LOCKED 🔒'
+                          : (isMatchOfficiallyEnded ? 'MATCH ENDED • LOCKED 🔒' : '2ND INNINGS FINISHED')}
                       </Text>
                     </View>
                     <Text style={{ color: '#ffffff', fontSize: 21, fontWeight: '900', textAlign: 'center', marginVertical: 4 }}>
@@ -26029,9 +26220,9 @@ function CricketAddaMain() {
                         </View>
                       </View>
                       <Text style={{ color: '#ffffff', fontSize: 13.5, fontWeight: '900' }}>
-                        {firstInningsSummary ? `${firstInningsSummary.runs}/${firstInningsSummary.wickets}` : `${inn1ScorecardData?.runs ?? 0}/${inn1ScorecardData?.wickets ?? 0}`}{' '}
+                        {inn1EndedRuns}/{inn1EndedWkts}{' '}
                         <Text style={{ color: '#94a3b8', fontSize: 11.5, fontWeight: '700' }}>
-                          ({firstInningsSummary ? firstInningsSummary.overs : (inn1ScorecardData?.overs || '0.0')} ov)
+                          ({inn1EndedOvers} ov)
                         </Text>
                       </Text>
                     </View>
@@ -26043,10 +26234,18 @@ function CricketAddaMain() {
                           <Text style={{ color: '#ffffff', fontSize: 13.5, fontWeight: '800' }} numberOfLines={1}>{iTeam2}</Text>
                         </View>
                       </View>
-                      <Text style={{ color: '#facc15', fontSize: 13.5, fontWeight: '900' }}>
-                        {liveRuns}/{liveWickets}{' '}
-                        <Text style={{ color: '#bae6fd', fontSize: 11.5, fontWeight: '700' }}>({oversStr} ov)</Text>
-                      </Text>
+                      {didInn2Bat ? (
+                        <Text style={{ color: '#facc15', fontSize: 13.5, fontWeight: '900' }}>
+                          {currentInnings === 2 ? liveRuns : (inn2ScorecardData?.runs ?? 0)}/{currentInnings === 2 ? liveWickets : (inn2ScorecardData?.wickets ?? 0)}{' '}
+                          <Text style={{ color: '#bae6fd', fontSize: 11.5, fontWeight: '700' }}>
+                            ({currentInnings === 2 ? oversStr : (inn2ScorecardData?.overs || '0.0')} ov)
+                          </Text>
+                        </Text>
+                      ) : (
+                        <Text style={{ color: '#94a3b8', fontSize: 12, fontWeight: '700' }}>
+                          Yet to bat
+                        </Text>
+                      )}
                     </View>
                   </View>
 
@@ -26677,8 +26876,19 @@ function CricketAddaMain() {
 
               {/* 2. MAIN MATCH SUMMARY SCORECARD (BROADCAST CARD: 1ST BATTING TEAM ON LEFT, 2ND BATTING TEAM ON RIGHT) */}
               {(() => {
-                const team1Name = currentMatchData.innings1?.team || currentMatchData.teamA || match?.teamA || '';
-                const team2Name = currentMatchData.innings2?.team || (currentMatchData.teamA === team1Name ? currentMatchData.teamB : currentMatchData.teamA) || match?.teamB || '';
+                const scorerPair = resolveMatchTeamNames(
+                  {
+                    ...currentMatchData,
+                    title: currentMatchData?.title || match?.title,
+                    teamA: !isGenericTeamName(currentMatchData?.teamA) ? currentMatchData.teamA : match?.teamA,
+                    teamB: !isGenericTeamName(currentMatchData?.teamB) ? currentMatchData.teamB : match?.teamB,
+                    firstInningsSummary: firstInningsSummary || currentMatchData?.firstInningsSummary,
+                  },
+                  !isGenericTeamName(currentMatchData?.innings1?.team) ? currentMatchData.innings1.team : '',
+                  !isGenericTeamName(currentMatchData?.innings2?.team) ? currentMatchData.innings2.team : ''
+                );
+                const team1Name = scorerPair.team1;
+                const team2Name = scorerPair.team2;
                 const team1Flag = currentMatchData.innings1?.flag || currentMatchData.flagA || match?.flagA || '🦁';
                 const team2Flag = currentMatchData.innings2?.flag || currentMatchData.flagB || match?.flagB || '⚔️';
                 const team1Logo = (currentInnings === 1 ? battingTeamLogo : bowlingTeamLogo) || currentMatchData.innings1?.logoUri || currentMatchData.logoA;
@@ -28067,9 +28277,21 @@ function CricketAddaMain() {
         ) : (
           <ScrollView style={[styles.mainContent, { paddingHorizontal: 10, paddingTop: 2 }]} contentContainerStyle={{ paddingBottom: bottomInset + 80 + miniBarExtraOffset }}>
             {(() => {
+              const isScorecardMatchAbandoned = Boolean(
+                currentMatchData?.status === 'abandoned' ||
+                currentMatchData?.match?.status === 'abandoned' ||
+                Boolean(currentMatchData?.cancelReason)
+              );
               const isScorecardMatchCompleted = Boolean(
                 currentMatchData?.status === 'completed' ||
                 currentMatchData?.status === 'finished' ||
+                currentMatchData?.status === 'abandoned' ||
+                currentMatchData?.match?.status === 'completed' ||
+                currentMatchData?.match?.status === 'finished' ||
+                currentMatchData?.match?.status === 'abandoned' ||
+                currentMatchData?.isLocked ||
+                currentMatchData?.isFinalized ||
+                Boolean(currentMatchData?.cancelReason) ||
                 Boolean(currentMatchData?.result) ||
                 (activeMatchId === currentMatchData?.id && isSecondInningsFinished) ||
                 (!isLiveMatchActive && Boolean(currentMatchData?.pom))
@@ -28169,8 +28391,8 @@ function CricketAddaMain() {
 
                       {isScorecardMatchCompleted ? (
                         <View style={{
-                          backgroundColor: 'rgba(16, 185, 129, 0.18)',
-                          borderColor: '#10b981',
+                          backgroundColor: isScorecardMatchAbandoned ? 'rgba(245, 158, 11, 0.18)' : 'rgba(16, 185, 129, 0.18)',
+                          borderColor: isScorecardMatchAbandoned ? '#f59e0b' : '#10b981',
                           borderWidth: 1,
                           flexDirection: 'row',
                           alignItems: 'center',
@@ -28179,8 +28401,8 @@ function CricketAddaMain() {
                           paddingVertical: 2,
                           borderRadius: 5,
                         }}>
-                          <Text style={{ color: '#34d399', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.5 }}>
-                            ✓ COMPLETED
+                          <Text style={{ color: isScorecardMatchAbandoned ? '#fbbf24' : '#34d399', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.5 }}>
+                            {isScorecardMatchAbandoned ? '⛔ ABANDONED' : '✓ COMPLETED'}
                           </Text>
                         </View>
                       ) : (
@@ -28304,12 +28526,12 @@ function CricketAddaMain() {
                           {team2Name}
                         </Text>
                         <Text style={{
-                          color: (inn2ScorecardData?.batting?.length > 0 || currentInnings === 2 || isScorecardMatchCompleted) ? '#ffffff' : '#94a3b8',
-                          fontSize: (inn2ScorecardData?.batting?.length > 0 || currentInnings === 2 || isScorecardMatchCompleted) ? 20 : 14,
+                          color: (inn2ScorecardData?.batting?.length > 0 || (inn2ScorecardData?.runs || 0) > 0 || currentInnings === 2 || (isScorecardMatchCompleted && !isScorecardMatchAbandoned)) ? '#ffffff' : '#94a3b8',
+                          fontSize: (inn2ScorecardData?.batting?.length > 0 || (inn2ScorecardData?.runs || 0) > 0 || currentInnings === 2 || (isScorecardMatchCompleted && !isScorecardMatchAbandoned)) ? 20 : 14,
                           fontWeight: '900',
                           marginTop: 1,
                         }} numberOfLines={1}>
-                          {(inn2ScorecardData?.batting?.length > 0 || currentInnings === 2 || isScorecardMatchCompleted)
+                          {(inn2ScorecardData?.batting?.length > 0 || (inn2ScorecardData?.runs || 0) > 0 || currentInnings === 2 || (isScorecardMatchCompleted && !isScorecardMatchAbandoned))
                             ? `${inn2ScorecardData?.runs ?? 0}/${inn2ScorecardData?.wickets ?? 0}`
                             : 'Yet to bat'}
                         </Text>
@@ -28344,14 +28566,16 @@ function CricketAddaMain() {
                       justifyContent: 'center',
                     }}>
                       <Text style={{
-                        color: currentTheme.isLight ? '#166534' : '#34d399',
+                        color: isScorecardMatchAbandoned
+                          ? (currentTheme.isLight ? '#b45309' : '#fbbf24')
+                          : (currentTheme.isLight ? '#166534' : '#34d399'),
                         fontSize: 13,
                         fontWeight: '900',
                         textAlign: 'center',
                       }}>
-                        {formattedResultStr.startsWith('🏆') || formattedResultStr.startsWith('🎉') || formattedResultStr.startsWith('🤝')
+                        {formattedResultStr.startsWith('🏆') || formattedResultStr.startsWith('🎉') || formattedResultStr.startsWith('🤝') || formattedResultStr.startsWith('⛔')
                           ? formattedResultStr
-                          : `🏆 ${formattedResultStr}`}
+                          : `${isScorecardMatchAbandoned ? '⛔' : '🏆'} ${formattedResultStr}`}
                       </Text>
                     </View>
 
@@ -29439,8 +29663,13 @@ function CricketAddaMain() {
           if (!isMiniScorerBarActive || !effectiveScoringMatch) return null;
 
           const miniInn = effectiveScoringMatch?.currentInnings || effectiveScoringMatch?.liveState?.currentInnings || 1;
-          const miniTeam1 = effectiveScoringMatch?.innings1?.team || effectiveScoringMatch?.teamA || '';
-          const miniTeam2 = effectiveScoringMatch?.innings2?.team || effectiveScoringMatch?.teamB || '';
+          const miniPair = resolveMatchTeamNames(
+            effectiveScoringMatch,
+            !isGenericTeamName(effectiveScoringMatch?.innings1?.team) ? effectiveScoringMatch.innings1.team : '',
+            !isGenericTeamName(effectiveScoringMatch?.innings2?.team) ? effectiveScoringMatch.innings2.team : ''
+          );
+          const miniTeam1 = miniPair.team1;
+          const miniTeam2 = miniPair.team2;
           if (!miniTeam1 || !miniTeam2) return null;
           const miniBatTeam = miniInn === 1 ? miniTeam1 : miniTeam2;
           const miniBowlTeam = miniInn === 1 ? miniTeam2 : miniTeam1;
